@@ -17,6 +17,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,8 @@ type Options struct {
 	PageTTL      time.Duration // serve cached copies younger than this (default 24h)
 	RobotsTTL    time.Duration // how long robots.txt is trusted (default 24h)
 	MaxBodyBytes int64         // refuse bodies larger than this (default 256 MiB)
+	Retries      int           // retries for dropped connections and 429/5xx (default 2; negative disables)
+	RetryBackoff time.Duration // first retry delay, growing linearly (default 5s)
 	HTTPClient   *http.Client
 	Logger       *slog.Logger
 
@@ -112,6 +115,14 @@ func New(st *store.Store, raw *rawstore.Store, opts Options) *Client {
 	}
 	if opts.MaxBodyBytes == 0 {
 		opts.MaxBodyBytes = 256 << 20
+	}
+	if opts.Retries == 0 {
+		opts.Retries = 2
+	} else if opts.Retries < 0 {
+		opts.Retries = 0
+	}
+	if opts.RetryBackoff == 0 {
+		opts.RetryBackoff = 5 * time.Second
 	}
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 5 * time.Minute}
@@ -198,31 +209,21 @@ func (c *Client) Get(ctx context.Context, req Request) (*Result, error) {
 	if err := c.checkRobots(ctx, u, hs); err != nil {
 		return nil, err
 	}
-	if err := c.wait(ctx, hs); err != nil {
-		return nil, err
-	}
-
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return nil, err
-	}
-	hreq.Header.Set("User-Agent", c.opts.UserAgent)
-	hreq.Header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+	header := http.Header{}
+	header.Set("User-Agent", c.opts.UserAgent)
+	header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
 	if havePrev {
 		if prev.ETag != "" {
-			hreq.Header.Set("If-None-Match", prev.ETag)
+			header.Set("If-None-Match", prev.ETag)
 		}
 		if prev.LastModified != "" {
-			hreq.Header.Set("If-Modified-Since", prev.LastModified)
+			header.Set("If-Modified-Since", prev.LastModified)
 		}
 	}
-	c.opts.Logger.Info("GET", "url", target)
-	resp, err := c.opts.HTTPClient.Do(hreq)
-	hs.last = c.opts.Now()
+	resp, body, err := c.roundTrip(ctx, hs, target, header)
 	if err != nil {
-		return nil, fmt.Errorf("fetch %s: %w", target, err)
+		return nil, err
 	}
-	defer resp.Body.Close()
 
 	rec := model.SourceRecord{
 		URL:          target,
@@ -237,7 +238,7 @@ func (c *Client) Get(ctx context.Context, req Request) (*Result, error) {
 	}
 
 	if resp.StatusCode == http.StatusNotModified && havePrev {
-		body, err := c.raw.Get(prev.SHA256)
+		cached, err := c.raw.Get(prev.SHA256)
 		if err == nil {
 			rec.SHA256, rec.Size = prev.SHA256, prev.Size
 			if rec.ContentType == "" {
@@ -255,18 +256,11 @@ func (c *Client) Get(ctx context.Context, req Request) (*Result, error) {
 			if err := c.store.InsertSourceRecord(ctx, &rec); err != nil {
 				return nil, err
 			}
-			return &Result{Record: rec, Body: body}, nil
+			return &Result{Record: rec, Body: cached}, nil
 		}
-		// Blob lost: fall through and treat as an error; the caller can retry with Refresh.
+		return nil, fmt.Errorf("fetch %s: server says not modified but the cached copy is missing (%v); retry with Refresh", target, err)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, c.opts.MaxBodyBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("fetch %s: read body: %w", target, err)
-	}
-	if int64(len(body)) > c.opts.MaxBodyBytes {
-		return nil, fmt.Errorf("fetch %s: body exceeds %d bytes", target, c.opts.MaxBodyBytes)
-	}
 	sum, err := c.raw.Put(body)
 	if err != nil {
 		return nil, err
@@ -279,6 +273,62 @@ func (c *Client) Get(ctx context.Context, req Request) (*Result, error) {
 		return &Result{Record: rec, Body: body}, &HTTPError{Status: resp.StatusCode, URL: target, Record: rec}
 	}
 	return &Result{Record: rec, Body: body}, nil
+}
+
+// roundTrip waits for the rate limit, sends the request and reads the
+// body. Dropped connections and 429/502/503/504 responses are retried up to
+// Options.Retries times with growing backoff (honoring Retry-After).
+// Caller holds hs.mu.
+func (c *Client) roundTrip(ctx context.Context, hs *hostState, target string, header http.Header) (*http.Response, []byte, error) {
+	var lastErr error
+	for attempt := 0; ; attempt++ {
+		if err := c.wait(ctx, hs); err != nil {
+			return nil, nil, err
+		}
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		hreq.Header = header.Clone()
+		c.opts.Logger.Info("GET", "url", target, "attempt", attempt+1)
+		resp, err := c.opts.HTTPClient.Do(hreq)
+		var body []byte
+		if err == nil {
+			body, err = io.ReadAll(io.LimitReader(resp.Body, c.opts.MaxBodyBytes+1))
+			resp.Body.Close()
+			if err == nil && int64(len(body)) > c.opts.MaxBodyBytes {
+				return nil, nil, fmt.Errorf("fetch %s: body exceeds %d bytes", target, c.opts.MaxBodyBytes)
+			}
+		}
+		hs.last = c.opts.Now()
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		retryAfter := time.Duration(0)
+		switch {
+		case err != nil:
+			lastErr = fmt.Errorf("fetch %s: %w", target, err)
+		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusBadGateway ||
+			resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout:
+			lastErr = fmt.Errorf("fetch %s: HTTP %d", target, resp.StatusCode)
+			if secs, perr := strconv.Atoi(resp.Header.Get("Retry-After")); perr == nil && secs > 0 {
+				retryAfter = min(time.Duration(secs)*time.Second, 2*time.Minute)
+			}
+			if attempt >= c.opts.Retries {
+				return resp, body, nil // give up; the caller records the error response
+			}
+		default:
+			return resp, body, nil
+		}
+		if attempt >= c.opts.Retries {
+			return nil, nil, lastErr
+		}
+		backoff := max(retryAfter, time.Duration(attempt+1)*c.opts.RetryBackoff)
+		c.opts.Logger.Warn("retrying", "url", target, "err", lastErr, "in", backoff)
+		if err := c.opts.Sleep(ctx, backoff); err != nil {
+			return nil, nil, err
+		}
+	}
 }
 
 // wait blocks until the host's rate limit allows another request.

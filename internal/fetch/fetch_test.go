@@ -63,6 +63,27 @@ func newServer(t *testing.T) *server {
 		s.record(r)
 		http.Redirect(w, r, "/doc", http.StatusMovedPermanently)
 	})
+	mux.HandleFunc("/flaky", func(w http.ResponseWriter, r *http.Request) {
+		s.record(r)
+		if s.count("/flaky") == 1 {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if s.count("/flaky") == 2 {
+			// Drop the connection mid-response.
+			hj, _ := w.(http.Hijacker)
+			conn, _, _ := hj.Hijack()
+			conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"))
+			conn.Close()
+			return
+		}
+		w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("/down", func(w http.ResponseWriter, r *http.Request) {
+		s.record(r)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
 	mux.HandleFunc("/missing", func(w http.ResponseWriter, r *http.Request) {
 		s.record(r)
 		http.NotFound(w, r)
@@ -227,5 +248,33 @@ func TestRedirectAndErrors(t *testing.T) {
 func TestAgentToken(t *testing.T) {
 	if got := agentToken("civic/0.1 (+https://x)"); got != "civic" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestRetries(t *testing.T) {
+	srv := newServer(t)
+	c, clk, _ := newClient(t)
+	ctx := context.Background()
+	res, err := c.Get(ctx, Request{URL: srv.URL + "/flaky"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(res.Body) != "ok" || srv.count("/flaky") != 3 {
+		t.Fatalf("body %q after %d attempts", res.Body, srv.count("/flaky"))
+	}
+	var sawRetryAfter, sawBackoff bool
+	for _, d := range clk.slept {
+		sawRetryAfter = sawRetryAfter || d == 7*time.Second
+		sawBackoff = sawBackoff || d == 10*time.Second // second retry: 2 x 5s
+	}
+	if !sawRetryAfter || !sawBackoff {
+		t.Errorf("sleeps = %v", clk.slept)
+	}
+
+	// Persistent 503: gives up after 3 attempts and records the response.
+	_, err = c.Get(ctx, Request{URL: srv.URL + "/down"})
+	var he *HTTPError
+	if !errors.As(err, &he) || he.Status != 503 || srv.count("/down") != 3 {
+		t.Errorf("err = %v, attempts %d", err, srv.count("/down"))
 	}
 }
