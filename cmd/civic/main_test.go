@@ -20,7 +20,7 @@ func TestUsage(t *testing.T) {
 	if err := run(context.Background(), []string{"--data", t.TempDir(), "bogus"}, &out, &errb); err == nil {
 		t.Fatal("want error for unknown command")
 	}
-	if !strings.Contains(errb.String(), "civic crawl --since") {
+	if !strings.Contains(errb.String(), "crawl --since YYYY-MM-DD") {
 		t.Errorf("usage not printed: %s", errb.String())
 	}
 	if err := run(context.Background(), []string{"--interval", "100ms", "--data", t.TempDir(), "show", "x"}, &out, &errb); err == nil {
