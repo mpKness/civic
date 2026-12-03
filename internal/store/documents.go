@@ -452,3 +452,13 @@ func (s *Store) Testimony(ctx context.Context, docID model.ID) ([]model.Testimon
 	})
 	return out, err
 }
+
+// DocumentIDByExternal returns the document with the adapter's external ID.
+func (s *Store) DocumentIDByExternal(ctx context.Context, adapterID, externalID string) (model.ID, error) {
+	var id model.ID
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM document WHERE adapter_id = ? AND external_id = ?`, adapterID, externalID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}

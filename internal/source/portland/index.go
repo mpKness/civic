@@ -93,24 +93,25 @@ func ParseIndex(rec model.SourceRecord, body []byte, q source.DiscoverQuery) (*s
 		return nil, err
 	}
 	res := &source.Result{}
-	var newest model.Date
+	var oldest model.Date
 	for _, e := range entries {
 		if e.Date.IsZero() {
 			// Unscheduled items have no date yet; they are current, so include them.
 			res.Links = append(res.Links, source.Link{URL: e.URL, Kind: source.KindDocument, Follow: true, Note: e.DocumentNumber})
 			continue
 		}
-		if newest.IsZero() || newest.Before(e.Date) {
-			newest = e.Date
+		if oldest.IsZero() || e.Date.Before(oldest) {
+			oldest = e.Date
 		}
 		in := (q.Since.IsZero() || !e.Date.Before(q.Since)) && (q.Until.IsZero() || !q.Until.Before(e.Date))
 		res.Links = append(res.Links, source.Link{URL: e.URL, Kind: source.KindDocument, Follow: in, Note: e.DocumentNumber})
 	}
 	if next != "" {
 		follow := true
-		if isPast(pageURL) && !q.Since.IsZero() && !newest.IsZero() && newest.Before(q.Since) {
-			// The past listing is newest-first; once a whole page predates
-			// the window, later pages do too.
+		if isPast(pageURL) && !q.Since.IsZero() && !oldest.IsZero() && oldest.Before(q.Since) {
+			// The past listing is sorted newest first by date of final
+			// disposition, so once a page reaches before the window, later
+			// pages hold only older documents.
 			follow = false
 		}
 		if len(entries) == 0 {

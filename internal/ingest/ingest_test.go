@@ -1,0 +1,192 @@
+package ingest
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mpKness/civic/internal/fetch"
+	"github.com/mpKness/civic/internal/model"
+	"github.com/mpKness/civic/internal/rawstore"
+	"github.com/mpKness/civic/internal/source"
+	"github.com/mpKness/civic/internal/source/portland"
+	"github.com/mpKness/civic/internal/store"
+)
+
+const testdata = "../source/portland/testdata/"
+
+// fixtureTransport serves saved pages instead of the network.
+type fixtureTransport struct {
+	mu    sync.Mutex
+	files map[string]string // URL -> fixture file
+	hits  map[string]int
+}
+
+func (f *fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	f.hits[r.URL.String()]++
+	name, ok := f.files[r.URL.String()]
+	f.mu.Unlock()
+	resp := &http.Response{Request: r, Header: http.Header{"Content-Type": {"text/html"}}, StatusCode: 404, Body: io.NopCloser(strings.NewReader("not found"))}
+	if r.URL.Path == "/robots.txt" {
+		resp.StatusCode, resp.Body = 200, io.NopCloser(strings.NewReader("User-agent: *\nDisallow: /search/\n"))
+		return resp, nil
+	}
+	if ok {
+		b, err := os.ReadFile(testdata + name)
+		if err != nil {
+			return nil, err
+		}
+		resp.StatusCode, resp.Body = 200, io.NopCloser(strings.NewReader(string(b)))
+	}
+	return resp, nil
+}
+
+func newTestIngester(t *testing.T, files map[string]string) (*Ingester, *fixtureTransport) {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "civic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	raw, err := rawstore.New(filepath.Join(dir, "raw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &fixtureTransport{files: files, hits: map[string]int{}}
+	f := fetch.New(st, raw, fetch.Options{
+		HTTPClient: &http.Client{Transport: tr},
+		Sleep:      func(context.Context, time.Duration) error { return nil },
+	})
+	return New(st, raw, f, source.NewRegistry(portland.New()), nil), tr
+}
+
+const docURL = "https://www.portland.gov/council/documents/ordinance/title-17-bulk-fuel-terminal-capacity-reduction-regulations"
+
+func TestFetchDocumentResolvesPeople(t *testing.T) {
+	ctx := context.Background()
+	in, _ := newTestIngester(t, map[string]string{docURL: "document-2026-312.html"})
+	out, err := in.FetchURL(ctx, docURL, false, source.DiscoverQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Documents) != 1 {
+		t.Fatalf("documents = %v", out.Documents)
+	}
+	if len(out.Unresolved) != 0 {
+		t.Errorf("unresolved names: %v", out.Unresolved)
+	}
+
+	ids, err := in.Store.FindDocuments(ctx, "192251")
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("find by ordinance number: %v %v", ids, err)
+	}
+	g, err := in.Store.LoadDocument(ctx, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Document.IntroducedByPersonID == 0 {
+		t.Error("introduced-by not resolved to the mayor")
+	}
+	green, err := in.Store.PersonByID(ctx, g.Events[1].Motions[0].MoverPersonID)
+	if err != nil || green.DisplayName != "Mitch Green" {
+		t.Errorf("mover = %+v %v", green, err)
+	}
+	var votes, resolved int
+	for _, e := range g.Events {
+		if e.Event.BodyID == 0 || e.Meeting == nil || e.Meeting.BodyID != e.Event.BodyID {
+			t.Errorf("event %d body/meeting not linked", e.Event.Seq)
+		}
+		for _, rc := range e.RollCalls {
+			for _, v := range rc.Votes {
+				votes++
+				if v.PersonID != 0 {
+					resolved++
+				}
+				if v.SourceRecordID != out.Record.ID {
+					t.Errorf("vote provenance %d, want %d", v.SourceRecordID, out.Record.ID)
+				}
+			}
+		}
+	}
+	if votes != 72 || resolved != votes {
+		t.Errorf("votes %d resolved %d, want 72/72", votes, resolved)
+	}
+
+	// The parse was recorded.
+	var runs int
+	in.Store.DB().QueryRow(`SELECT count(*) FROM parse_run WHERE error = ''`).Scan(&runs)
+	if runs != 1 {
+		t.Errorf("parse runs = %d", runs)
+	}
+}
+
+func TestReparseIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	in, tr := newTestIngester(t, map[string]string{docURL: "document-2026-312.html"})
+	if _, err := in.FetchURL(ctx, docURL, false, source.DiscoverQuery{}); err != nil {
+		t.Fatal(err)
+	}
+	count := func(table string) int {
+		var n int
+		in.Store.DB().QueryRow(`SELECT count(*) FROM ` + table).Scan(&n)
+		return n
+	}
+	before := []int{count("document"), count("document_event"), count("motion"), count("roll_call"), count("vote"), count("meeting"), count("person")}
+	hits := tr.hits[docURL]
+
+	// A fresh ingester (new process) re-parses from the store only.
+	in2 := New(in.Store, in.Raw, in.Fetcher, in.Registry, nil)
+	stats, err := in2.Reparse(ctx, "")
+	if err != nil || len(stats.Errors) != 0 || stats.Documents != 1 {
+		t.Fatalf("reparse: %+v %v", stats, err)
+	}
+	after := []int{count("document"), count("document_event"), count("motion"), count("roll_call"), count("vote"), count("meeting"), count("person")}
+	for i := range before {
+		if before[i] != after[i] {
+			t.Errorf("counts changed: %v -> %v", before, after)
+			break
+		}
+	}
+	if tr.hits[docURL] != hits {
+		t.Error("reparse used the network")
+	}
+}
+
+func TestCrawlFollowsWindow(t *testing.T) {
+	ctx := context.Background()
+	in, tr := newTestIngester(t, map[string]string{
+		portland.UpcomingIndexURL: "documents-upcoming.html",
+		portland.PastIndexURL:     "documents-past-page0.html",
+	})
+	q := source.DiscoverQuery{Since: model.Date{Year: 2026, Month: 12, Day: 1}}
+	stats, err := in.Crawl(ctx, q, CrawlOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.IndexPages != 2 {
+		t.Errorf("index pages = %d", stats.IndexPages)
+	}
+	// Documents are not in the fixtures, so each followed one is a 404.
+	if len(stats.Errors) == 0 {
+		t.Error("expected document fetches")
+	}
+	// The past listing's first page already reaches back before Dec 1,
+	// so page 2 must not be requested.
+	if tr.hits[portland.PastIndexURL+"?page=1"] != 0 {
+		t.Error("crawl paged past the window")
+	}
+	for u := range tr.hits {
+		if strings.Contains(u, "/council/documents/ordinance/passed/192259") {
+			return // dated 2026-12-02, inside the window
+		}
+	}
+	t.Error("in-window document 192259 was not requested")
+}

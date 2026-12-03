@@ -1,0 +1,227 @@
+// Package ingest connects fetching, parsing and storage:
+// fetch a URL (politely, recorded), hand the stored record to the matching
+// adapter, resolve bodies and people, and save the result with provenance.
+package ingest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/mpKness/civic/internal/fetch"
+	"github.com/mpKness/civic/internal/model"
+	"github.com/mpKness/civic/internal/rawstore"
+	"github.com/mpKness/civic/internal/source"
+	"github.com/mpKness/civic/internal/store"
+)
+
+// Ingester runs ingestion for a set of adapters.
+type Ingester struct {
+	Store    *store.Store
+	Raw      *rawstore.Store
+	Fetcher  *fetch.Client
+	Registry *source.Registry
+	Log      *slog.Logger
+
+	setup      map[string]*adapterState
+	aliasCache map[model.ID][]model.PersonAlias // by body
+}
+
+type adapterState struct {
+	jurisdiction model.Jurisdiction
+	bodies       map[string]model.Body // by source name
+}
+
+// New returns an Ingester.
+func New(st *store.Store, raw *rawstore.Store, f *fetch.Client, reg *source.Registry, log *slog.Logger) *Ingester {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Ingester{Store: st, Raw: raw, Fetcher: f, Registry: reg, Log: log, setup: map[string]*adapterState{}, aliasCache: map[model.ID][]model.PersonAlias{}}
+}
+
+// Outcome reports what one processed record produced.
+type Outcome struct {
+	Record     model.SourceRecord
+	Kind       source.PageKind
+	Documents  []model.ID
+	Testimony  int
+	Links      []source.Link
+	Unresolved []string // names that matched no person
+	FromCache  bool
+}
+
+// FetchURL fetches one URL and ingests it.
+func (in *Ingester) FetchURL(ctx context.Context, rawURL string, refresh bool, q source.DiscoverQuery) (*Outcome, error) {
+	a, kind, err := in.Registry.Match(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, PageKind: string(kind), Refresh: refresh}
+	if kind == source.KindFile {
+		req.TTL = -1 // published files don't change; keep them forever
+	}
+	res, err := in.Fetcher.Get(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	out, err := in.Process(ctx, a, res.Record, res.Body, q)
+	if out != nil {
+		out.FromCache = res.FromCache
+	}
+	return out, err
+}
+
+// Process parses a stored record with adapter a and saves the result.
+// A parse_run row is written whether parsing succeeds or fails.
+func (in *Ingester) Process(ctx context.Context, a source.Adapter, rec model.SourceRecord, body []byte, q source.DiscoverQuery) (*Outcome, error) {
+	st, err := in.prepare(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	out := &Outcome{Record: rec, Kind: source.PageKind(rec.PageKind)}
+	run := model.ParseRun{SourceRecordID: rec.ID, AdapterID: a.Info().ID, ParserVersion: a.ParserVersion(), RanAt: time.Now()}
+
+	res, perr := a.Parse(rec, body, q)
+	if perr == nil {
+		perr = in.save(ctx, a, st, res, out)
+	}
+	if perr != nil {
+		run.Error = perr.Error()
+	}
+	if err := in.Store.InsertParseRun(ctx, &run); err != nil {
+		return out, errors.Join(perr, err)
+	}
+	if perr != nil {
+		return out, fmt.Errorf("parse %s: %w", rec.URL, perr)
+	}
+	out.Links = res.Links
+	return out, nil
+}
+
+func (in *Ingester) save(ctx context.Context, a source.Adapter, st *adapterState, res *source.Result, out *Outcome) error {
+	for i := range res.Documents {
+		g := &res.Documents[i]
+		g.Document.JurisdictionID = st.jurisdiction.ID
+		g.Document.AdapterID = a.Info().ID
+		unresolved, err := in.resolve(ctx, a, st, g)
+		if err != nil {
+			return err
+		}
+		out.Unresolved = append(out.Unresolved, unresolved...)
+		if err := in.Store.SaveDocument(ctx, g); err != nil {
+			return fmt.Errorf("save %s: %w", g.Document.ExternalID, err)
+		}
+		out.Documents = append(out.Documents, g.Document.ID)
+		in.Log.Info("saved document", "id", g.Document.ExternalID, "events", len(g.Events), "unresolved", len(unresolved))
+	}
+	for _, b := range res.Testimony {
+		docID, err := in.Store.DocumentIDByExternal(ctx, a.Info().ID, b.DocumentExternalID)
+		if errors.Is(err, store.ErrNotFound) {
+			in.Log.Warn("testimony for unknown document; fetch the document first", "document", b.DocumentExternalID)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := in.Store.ReplaceTestimony(ctx, docID, out.Record.URL, b.Items); err != nil {
+			return err
+		}
+		out.Testimony += len(b.Items)
+	}
+	return nil
+}
+
+// prepare stores the adapter's jurisdiction and roster once per run.
+func (in *Ingester) prepare(ctx context.Context, a source.Adapter) (*adapterState, error) {
+	id := a.Info().ID
+	if st, ok := in.setup[id]; ok {
+		return st, nil
+	}
+	st := &adapterState{jurisdiction: a.Info().Jurisdiction, bodies: map[string]model.Body{}}
+	if err := in.Store.EnsureJurisdiction(ctx, &st.jurisdiction); err != nil {
+		return nil, err
+	}
+	in.setup[id] = st
+	if r, ok := a.(source.Rostered); ok {
+		entries, err := r.Roster()
+		if err != nil {
+			return nil, fmt.Errorf("roster: %w", err)
+		}
+		for _, e := range entries {
+			if err := in.seedRosterEntry(ctx, a, st, e); err != nil {
+				return nil, fmt.Errorf("roster %s: %w", e.Name, err)
+			}
+		}
+	}
+	return st, nil
+}
+
+func (in *Ingester) seedRosterEntry(ctx context.Context, a source.Adapter, st *adapterState, e source.RosterEntry) error {
+	body, err := in.body(ctx, a, st, e.Body)
+	if err != nil {
+		return err
+	}
+	p := model.Person{DisplayName: e.Name, SortName: e.SortName}
+	if err := in.Store.EnsurePerson(ctx, &p); err != nil {
+		return err
+	}
+	start, end := parseDate(e.Start), parseDate(e.End)
+	if err := in.Store.AddMembership(ctx, model.Membership{PersonID: p.ID, BodyID: body.ID, Role: e.Role, District: e.District, Start: start, End: end}); err != nil {
+		return err
+	}
+	for _, alias := range append([]string{e.Name}, e.Aliases...) {
+		if err := in.Store.AddAlias(ctx, model.PersonAlias{PersonID: p.ID, BodyID: body.ID, Alias: alias, ValidFrom: start, ValidTo: end}); err != nil {
+			return err
+		}
+	}
+	delete(in.aliasCache, body.ID) // reload on next use
+	return nil
+}
+
+func parseDate(s string) model.Date {
+	d, _ := model.ParseDate(s)
+	return d
+}
+
+// body finds or creates the body a source names.
+func (in *Ingester) body(ctx context.Context, a source.Adapter, st *adapterState, name string) (model.Body, error) {
+	if b, ok := st.bodies[name]; ok {
+		return b, nil
+	}
+	spec := source.BodySpec{Name: name, Slug: slugify(name)}
+	if r, ok := a.(source.BodyResolver); ok {
+		spec = r.ResolveBody(name)
+	}
+	b := model.Body{JurisdictionID: st.jurisdiction.ID, Slug: spec.Slug, Name: spec.Name, Kind: spec.Kind}
+	if spec.ParentName != "" && spec.ParentName != name {
+		parent, err := in.body(ctx, a, st, spec.ParentName)
+		if err != nil {
+			return b, err
+		}
+		b.ParentID = parent.ID
+	}
+	if err := in.Store.EnsureBody(ctx, &b); err != nil {
+		return b, err
+	}
+	st.bodies[name] = b
+	return b, nil
+}
+
+func slugify(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.TrimSuffix(b.String(), "-")
+}

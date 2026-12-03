@@ -1,0 +1,15 @@
+[
+  {"name": "Candace Avalos", "sort_name": "Avalos, Candace", "body": "City Council", "role": "councilor", "district": "1", "start": "2025-01-01", "aliases": ["Avalos"]},
+  {"name": "Jamie Dunphy", "sort_name": "Dunphy, Jamie", "body": "City Council", "role": "councilor", "district": "1", "start": "2025-01-01", "aliases": ["Dunphy"]},
+  {"name": "Loretta Smith", "sort_name": "Smith, Loretta", "body": "City Council", "role": "councilor", "district": "1", "start": "2025-01-01", "aliases": ["Smith"]},
+  {"name": "Dan Ryan", "sort_name": "Ryan, Dan", "body": "City Council", "role": "councilor", "district": "2", "start": "2025-01-01", "aliases": ["Ryan"]},
+  {"name": "Elana Pirtle-Guiney", "sort_name": "Pirtle-Guiney, Elana", "body": "City Council", "role": "councilor", "district": "2", "start": "2025-01-01", "aliases": ["Pirtle-Guiney"]},
+  {"name": "Sameer Kanal", "sort_name": "Kanal, Sameer", "body": "City Council", "role": "councilor", "district": "2", "start": "2025-01-01", "aliases": ["Kanal"]},
+  {"name": "Angelita Morillo", "sort_name": "Morillo, Angelita", "body": "City Council", "role": "councilor", "district": "3", "start": "2025-01-01", "aliases": ["Morillo"]},
+  {"name": "Steve Novick", "sort_name": "Novick, Steve", "body": "City Council", "role": "councilor", "district": "3", "start": "2025-01-01", "aliases": ["Novick"]},
+  {"name": "Tiffany Koyama Lane", "sort_name": "Koyama Lane, Tiffany", "body": "City Council", "role": "councilor", "district": "3", "start": "2025-01-01", "aliases": ["Koyama Lane"]},
+  {"name": "Eric Zimmerman", "sort_name": "Zimmerman, Eric", "body": "City Council", "role": "councilor", "district": "4", "start": "2025-01-01", "aliases": ["Zimmerman"]},
+  {"name": "Mitch Green", "sort_name": "Green, Mitch", "body": "City Council", "role": "councilor", "district": "4", "start": "2025-01-01", "aliases": ["Green"]},
+  {"name": "Olivia Clark", "sort_name": "Clark, Olivia", "body": "City Council", "role": "councilor", "district": "4", "start": "2025-01-01", "aliases": ["Clark"]},
+  {"name": "Keith Wilson", "sort_name": "Wilson, Keith", "body": "City Council", "role": "mayor", "start": "2025-01-01", "aliases": ["Mayor Keith Wilson", "Wilson"]}
+]

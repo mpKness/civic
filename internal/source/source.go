@@ -115,3 +115,35 @@ func (r *Registry) Match(rawURL string) (Adapter, PageKind, error) {
 	}
 	return nil, "", fmt.Errorf("no adapter recognizes %s", rawURL)
 }
+
+// RosterEntry seeds one person's membership on a body, with the names the
+// source uses for them.
+type RosterEntry struct {
+	Name     string   `json:"name"`
+	SortName string   `json:"sort_name"`
+	Body     string   `json:"body"` // body name as the source writes it
+	Role     string   `json:"role"`
+	District string   `json:"district,omitempty"`
+	Start    string   `json:"start"`         // YYYY-MM-DD
+	End      string   `json:"end,omitempty"` // YYYY-MM-DD, empty if current
+	Aliases  []string `json:"aliases"`       // e.g. surnames used in vote lists
+}
+
+// Rostered is implemented by adapters that ship a roster of officials.
+type Rostered interface {
+	Roster() ([]RosterEntry, error)
+}
+
+// BodySpec says how to store a body named by the source.
+type BodySpec struct {
+	Slug       string
+	Name       string
+	Kind       string // council, committee, ...
+	ParentName string // for committees: the parent body's name
+}
+
+// BodyResolver is implemented by adapters that know their bodies. Without
+// it, bodies are stored by name with an unknown kind.
+type BodyResolver interface {
+	ResolveBody(name string) BodySpec
+}
