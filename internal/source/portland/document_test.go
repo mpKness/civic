@@ -279,11 +279,12 @@ func TestClassify(t *testing.T) {
 	a := New()
 	cases := map[string]source.PageKind{
 		fixtureURL: source.KindDocument,
-		"https://www.portland.gov/council/documents/ordinance/passed/192251/testimony": source.KindTestimony,
-		"https://www.portland.gov/council/documents":                                   source.KindDocumentIndex,
-		"https://www.portland.gov/council/documents/past?page=3":                       source.KindDocumentIndex,
-		"https://www.portland.gov/council/agenda/2026/9/23":                            source.KindAgenda,
-		"https://www.portland.gov/sites/default/files/council-documents/2026/x.pdf":    source.KindFile,
+		"https://www.portland.gov/council/documents/ordinance/passed/192251/testimony":      source.KindTestimony,
+		"https://www.portland.gov/council/documents":                                        source.KindDocumentIndex,
+		"https://www.portland.gov/council/documents/ordinance/x/testimony/5227923576192900": KindTestimonyItem,
+		"https://www.portland.gov/council/documents/past?page=3":                            source.KindDocumentIndex,
+		"https://www.portland.gov/council/agenda/2026/9/23":                                 source.KindAgenda,
+		"https://www.portland.gov/sites/default/files/council-documents/2026/x.pdf":         source.KindFile,
 	}
 	reg := source.NewRegistry(a)
 	for u, want := range cases {

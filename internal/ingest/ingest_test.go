@@ -190,3 +190,22 @@ func TestCrawlFollowsWindow(t *testing.T) {
 	}
 	t.Error("in-window document 192259 was not requested")
 }
+
+func TestTestimonyAttachesToDocument(t *testing.T) {
+	ctx := context.Background()
+	testimonyURL := "https://www.portland.gov/council/documents/ordinance/passed/192251/testimony"
+	in, _ := newTestIngester(t, map[string]string{docURL: "document-2026-312.html", testimonyURL: "testimony-2026-312.html"})
+	if _, err := in.FetchURL(ctx, testimonyURL, false, source.DiscoverQuery{}); err != nil {
+		t.Fatal(err) // document not stored yet: warns, does not fail
+	}
+	if _, err := in.FetchURL(ctx, docURL, false, source.DiscoverQuery{}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := in.FetchURL(ctx, testimonyURL, false, source.DiscoverQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Kind != source.KindTestimony || out.Testimony != 0 {
+		t.Errorf("outcome = %+v", out)
+	}
+}

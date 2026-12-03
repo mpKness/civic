@@ -70,6 +70,7 @@ type Result struct {
 // external ID for that document.
 type TestimonyBatch struct {
 	DocumentExternalID string
+	DocumentURL        string // fallback when the page shows no ID: the document's canonical URL
 	Items              []model.Testimony
 }
 

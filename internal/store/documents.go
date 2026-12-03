@@ -462,3 +462,13 @@ func (s *Store) DocumentIDByExternal(ctx context.Context, adapterID, externalID 
 	}
 	return id, err
 }
+
+// DocumentIDByURL returns the adapter's document with the given canonical URL.
+func (s *Store) DocumentIDByURL(ctx context.Context, adapterID, canonicalURL string) (model.ID, error) {
+	var id model.ID
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM document WHERE adapter_id = ? AND canonical_url = ?`, adapterID, canonicalURL).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}

@@ -119,9 +119,15 @@ func (in *Ingester) save(ctx context.Context, a source.Adapter, st *adapterState
 		in.Log.Info("saved document", "id", g.Document.ExternalID, "events", len(g.Events), "unresolved", len(unresolved))
 	}
 	for _, b := range res.Testimony {
-		docID, err := in.Store.DocumentIDByExternal(ctx, a.Info().ID, b.DocumentExternalID)
+		docID, err := model.ID(0), store.ErrNotFound
+		if b.DocumentExternalID != "" {
+			docID, err = in.Store.DocumentIDByExternal(ctx, a.Info().ID, b.DocumentExternalID)
+		}
+		if errors.Is(err, store.ErrNotFound) && b.DocumentURL != "" {
+			docID, err = in.Store.DocumentIDByURL(ctx, a.Info().ID, b.DocumentURL)
+		}
 		if errors.Is(err, store.ErrNotFound) {
-			in.Log.Warn("testimony for unknown document; fetch the document first", "document", b.DocumentExternalID)
+			in.Log.Warn("testimony for unknown document; fetch the document first", "document", firstNonEmpty(b.DocumentExternalID, b.DocumentURL))
 			continue
 		}
 		if err != nil {
@@ -224,4 +230,13 @@ func slugify(s string) string {
 		}
 	}
 	return strings.TrimSuffix(b.String(), "-")
+}
+
+func firstNonEmpty(ss ...string) string {
+	for _, s := range ss {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }

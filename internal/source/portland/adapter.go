@@ -59,6 +59,9 @@ func (*Adapter) Classify(u *url.URL) (source.PageKind, bool) {
 		if strings.HasSuffix(p, "/testimony") {
 			return source.KindTestimony, true
 		}
+		if strings.Contains(p, "/testimony/") {
+			return KindTestimonyItem, true
+		}
 		return source.KindDocument, true
 	case strings.HasPrefix(p, "/council/agenda/"):
 		return source.KindAgenda, true
