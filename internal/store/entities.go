@@ -126,12 +126,12 @@ func scanSourceRecord(row interface{ Scan(...any) error }) (model.SourceRecord, 
 	return r, err
 }
 
-// LatestSourceRecord returns the most recent successful (2xx) record fetched
+// LatestSourceRecord returns the most recent successful (2xx or 304) record fetched
 // for url (matched against the requested or the final URL).
 func (s *Store) LatestSourceRecord(ctx context.Context, url string) (model.SourceRecord, error) {
 	return scanSourceRecord(s.db.QueryRowContext(ctx, `
 		SELECT `+sourceRecordCols+` FROM source_record
-		WHERE (url = ? OR final_url = ?) AND http_status BETWEEN 200 AND 299
+		WHERE (url = ? OR final_url = ?) AND (http_status BETWEEN 200 AND 299 OR http_status = 304)
 		ORDER BY fetched_at DESC, id DESC LIMIT 1`, url, url))
 }
 
@@ -145,8 +145,8 @@ func (s *Store) SourceRecordByID(ctx context.Context, id model.ID) (model.Source
 func (s *Store) LatestSourceRecords(ctx context.Context, adapterID string) ([]model.SourceRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+sourceRecordCols+` FROM source_record r
-		WHERE http_status BETWEEN 200 AND 299 AND (? = '' OR adapter_id = ?)
-		  AND id = (SELECT id FROM source_record r2 WHERE r2.url = r.url AND r2.http_status BETWEEN 200 AND 299
+		WHERE (http_status BETWEEN 200 AND 299 OR http_status = 304) AND (? = '' OR adapter_id = ?)
+		  AND id = (SELECT id FROM source_record r2 WHERE r2.url = r.url AND (r2.http_status BETWEEN 200 AND 299 OR r2.http_status = 304)
 		            ORDER BY fetched_at DESC, id DESC LIMIT 1)
 		ORDER BY id`, adapterID, adapterID)
 	if err != nil {
