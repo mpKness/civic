@@ -158,3 +158,13 @@ Global flags: `--db data/civic.db`, `--data data/`.
 4. Ingest + person alias resolution, `civic fetch` and `civic show`.
 5. Documents index parser + pagination fixtures, `civic crawl`.
 6. Testimony page parser (HTML case first; PDF testimony recorded as a file, parsed later).
+
+---
+
+## Implementation notes (2026-12-03)
+
+- **Crawl window.** Portland's index has no date filter. `/council/documents` lists current items by meeting date (plus unscheduled ones, which are always included). `/council/documents/past` lists finally-acted documents newest first by date of final disposition; the crawl stops paging once a page reaches before `--since`.
+- **Roll calls.** Motions and recorded votes are separate (`roll_call` table), because a divided question gives one motion two votes, and a final-passage vote has no motion. Motion and roll-call results are stored only when the page states them ("Motion failed to pass", "Vote not called", "Motion withdrawn"); a tally alone never becomes a result.
+- **Testimony.** The web listing has a single "Name" field, so people and organizations can't be told apart from the source. Names are stored as given with `submitter_kind` unknown, which `privacy.Default` treats as private. Classifying organizations is a curation step for later. Comments are stored as shown in the listing (cut off after a few lines); the full-entry page is recorded as a link, not fetched. Many documents publish testimony only as one large PDF, listed under Files.
+- **Committees.** Bodies come from the history rows. Names containing "Committee" are stored as committees under City Council, and vote names in committees resolve through the council roster.
+- **Dependencies.** `modernc.org/sqlite` v1.46.1 and `goquery` v1.11.0 are pinned to the newest releases that still support Go 1.24; later releases need Go 1.25 or 1.26.
