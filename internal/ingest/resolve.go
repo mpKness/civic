@@ -17,11 +17,11 @@ import (
 func (in *Ingester) resolve(ctx context.Context, a source.Adapter, st *adapterState, g *model.DocumentGraph) ([]string, error) {
 	var unresolved []string
 	seen := map[string]bool{}
-	miss := func(name string, on model.Date, body string) {
+	miss := func(name, body string) {
 		key := name + " @ " + body
 		if name != "" && !seen[key] {
 			seen[key] = true
-			unresolved = append(unresolved, key+" ("+on.String()+")")
+			unresolved = append(unresolved, key)
 		}
 	}
 
@@ -42,7 +42,7 @@ func (in *Ingester) resolve(ctx context.Context, a source.Adapter, st *adapterSt
 		lookup := func(name string) model.ID {
 			id, err := in.lookupPerson(ctx, b, name, on)
 			if err != nil || id == 0 {
-				miss(name, on, b.Name)
+				miss(name, b.Name)
 				return 0
 			}
 			return id
