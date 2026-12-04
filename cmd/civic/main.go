@@ -4,6 +4,7 @@
 //	civic crawl --since 2026-01-01    discover and ingest documents by meeting date
 //	civic show <doc-number>           print a document with its full history
 //	civic reparse                     re-run parsers over stored pages (offline)
+//	civic serve --addr :8080           serve the web UI and JSON API
 package main
 
 import (
@@ -33,6 +34,7 @@ Usage:
   civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
+  civic [global flags] serve [--addr :8080] [--show-private]
 
 Global flags:
 `
@@ -78,7 +80,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "help", "-h", "--help":
 		global.Usage()
 		return nil
-	case "fetch", "crawl", "show", "reparse":
+	case "fetch", "crawl", "show", "reparse", "serve":
 	default:
 		global.Usage()
 		return fmt.Errorf("unknown command %q", global.Arg(0))
@@ -122,6 +124,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.show(ctx, rest)
 	case "reparse":
 		return a.reparse(ctx, rest)
+	case "serve":
+		return a.serve(ctx, rest)
 	}
 	return fmt.Errorf("unknown command %q", cmd)
 }

@@ -3,3 +3,6 @@ data/
 civic
 *.db
 *.db-*
+ui/node_modules
+internal/web/dist/*
+!internal/web/dist/.gitignore

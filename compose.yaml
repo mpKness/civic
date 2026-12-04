@@ -1,4 +1,5 @@
-# Local example. Run a command with:
+# Local example.
+#   docker compose up web                          web UI on http://localhost:8080
 #   docker compose run --rm civic crawl --since 2026-01-01
 #   docker compose run --rm civic show 2026-312
 services:
@@ -8,6 +9,15 @@ services:
     environment:
       # Identify yourself to the sites civic reads.
       CIVIC_USER_AGENT: "civic/0.1 (+https://github.com/mpKness/civic)"
+    volumes:
+      - civic-data:/data
+
+  web:
+    image: civic:dev
+    build: .
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:8080:8080"
     volumes:
       - civic-data:/data
 

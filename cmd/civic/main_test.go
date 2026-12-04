@@ -5,7 +5,9 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestShowMissing(t *testing.T) {
@@ -48,4 +50,46 @@ func TestHelpNeedsNoDatabase(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Error("help created the data directory")
 	}
+}
+
+func TestServeStartsAndStops(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var out lockedBuffer
+	var errb bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, []string{"--data", t.TempDir(), "serve", "--addr", "127.0.0.1:0"}, &out, &errb)
+	}()
+	// The server prints its address once listening; then cancel and expect a clean shutdown.
+	for i := 0; i < 100 && !strings.Contains(out.String(), "civic UI on http://127.0.0.1:"); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "civic UI on http://127.0.0.1:") {
+		t.Errorf("out = %q", out.String())
+	}
+	if err := run(context.Background(), []string{"--data", t.TempDir(), "serve", "extra"}, &errb, &errb); err == nil {
+		t.Error("serve accepted a positional argument")
+	}
+}
+
+// lockedBuffer is a bytes.Buffer safe for one writer and one reader.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
