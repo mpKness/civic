@@ -7,6 +7,83 @@ Status: early development. This repository currently holds the ingestion
 core and a source adapter for Portland City Council documents. See
 [docs/DESIGN.md](docs/DESIGN.md) for the data model and adapter interface.
 
+## Try it locally
+
+These steps work on Linux, macOS, or Windows with WSL2. Pick Docker or Go;
+you don't need both.
+
+### 1. Get the code
+
+The repository is private, so clone it with your GitHub credentials (the
+`gh` CLI or an SSH key):
+
+```sh
+gh repo clone mpKness/civic        # or: git clone git@github.com:mpKness/civic.git
+cd civic
+git checkout ingestion-core        # until PR #1 is merged
+```
+
+### 2a. Run with Docker
+
+Needs Docker Desktop, or Docker Engine inside WSL2.
+
+```sh
+docker build -t civic .
+alias civic='docker run --rm -v civic-data:/data civic'
+```
+
+Your data lives in the Docker volume `civic-data` and survives between runs.
+
+### 2b. Or run with Go
+
+Needs Go 1.24 or newer (`go version`).
+
+```sh
+go build -o civic ./cmd/civic
+alias civic="$PWD/civic"
+go test ./...                      # optional, takes a few seconds
+```
+
+Your data lives in `./data` in whatever folder you run `civic` from
+(`civic.db` plus `raw/`, every page fetched).
+
+### 3. Fetch one document and look at it
+
+```sh
+civic fetch https://www.portland.gov/council/documents/ordinance/title-17-bulk-fuel-terminal-capacity-reduction-regulations
+civic show 2026-312                # same document: civic show 192251
+```
+
+`show` prints the title, status, sponsor, every meeting it came up at, each
+motion with mover and seconder, each roll call, amendments, and file links.
+
+### 4. Crawl a recent week
+
+```sh
+civic -v crawl --since 2026-11-25
+```
+
+Requests are spaced 2+ seconds apart, so a week of documents (about 40, with
+their testimony pages) takes roughly 5 to 10 minutes the first time and much
+less on a re-run, because pages are cached for 24 hours. Add `--limit 5` for
+a quick try. When it finishes, run `civic show <doc-number>` for any document
+it listed; its testimony summary appears at the bottom.
+
+### 5. Reset
+
+```sh
+docker volume rm civic-data        # Docker
+rm -rf data                        # Go
+```
+
+### Troubleshooting
+
+- `no document "…" in the database`: run `civic fetch <url>` or a crawl first.
+- `disallowed by robots.txt` or repeated `retrying` warnings: the site is
+  refusing or rate-limiting; wait and run again. Cached pages are not refetched.
+- `open database … (is the data directory writable?)`: with Go, run from a
+  folder you can write to, or pass `--data /some/writable/dir`.
+
 ## Build
 
 Requires Go 1.24 or newer. No cgo: SQLite is the pure-Go `modernc.org/sqlite`.
