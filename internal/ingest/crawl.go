@@ -19,6 +19,35 @@ type CrawlOptions struct {
 	Refresh   bool          // refetch documents even if cached
 	IndexTTL  time.Duration // how long a cached index page is trusted (default 1h)
 	Limit     int           // stop after this many documents (0: no limit)
+	// Progress, if set, is called after each page is handled, from the
+	// crawling goroutine.
+	Progress func(Progress)
+}
+
+// Progress reports one handled page during a crawl.
+type Progress struct {
+	URL    string
+	Kind   source.PageKind
+	Result string // "fetched", "cached" or "error"
+	Err    string
+	Queued int // pages still waiting
+	Counts CrawlCounts
+}
+
+// CrawlCounts are the running totals of a crawl.
+type CrawlCounts struct {
+	IndexPages int `json:"indexPages"`
+	Documents  int `json:"documents"`
+	Testimony  int `json:"testimony"`
+	Files      int `json:"files"`
+	FromCache  int `json:"fromCache"`
+	Errors     int `json:"errors"`
+}
+
+// Counts returns the running totals.
+func (s *CrawlStats) Counts() CrawlCounts {
+	return CrawlCounts{IndexPages: s.IndexPages, Documents: s.Documents, Testimony: s.Testimony,
+		Files: s.Files, FromCache: s.FromCache, Errors: len(s.Errors)}
 }
 
 // CrawlStats summarizes a crawl.
@@ -70,6 +99,16 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 	for _, s := range seeds {
 		push(s, source.KindDocumentIndex)
 	}
+	report := func(item queued, result string, err error) {
+		if opts.Progress == nil {
+			return
+		}
+		p := Progress{URL: item.url, Kind: item.kind, Result: result, Queued: len(queue), Counts: stats.Counts()}
+		if err != nil {
+			p.Err = err.Error()
+		}
+		opts.Progress(p)
+	}
 	for len(queue) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -93,11 +132,12 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 			if errors.As(err, &he) && he.Status == 404 && item.kind == source.KindTestimony {
 				continue // no testimony page for this document
 			}
-			stats.Errors = append(stats.Errors, err.Error())
-			in.Log.Warn("fetch failed", "url", item.url, "err", err)
 			if errors.Is(err, context.Canceled) {
 				return err
 			}
+			stats.Errors = append(stats.Errors, err.Error())
+			in.Log.Warn("fetch failed", "url", item.url, "err", err)
+			report(item, "error", err)
 			continue
 		}
 		if res.FromCache {
@@ -107,6 +147,7 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 		if err != nil {
 			stats.Errors = append(stats.Errors, err.Error())
 			in.Log.Warn("parse failed", "url", item.url, "err", err)
+			report(item, "error", err)
 			continue
 		}
 		switch item.kind {
@@ -132,6 +173,11 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 			}
 		}
 		in.Log.Info("progress", "url", item.url, "queued", len(queue), "documents", stats.Documents)
+		if res.FromCache {
+			report(item, "cached", nil)
+		} else {
+			report(item, "fetched", nil)
+		}
 	}
 	return nil
 }

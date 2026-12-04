@@ -180,7 +180,7 @@ func TestAppServing(t *testing.T) {
 		{"GET", "/assets/app.js", 200, "console.log"},
 		{"GET", "/assets/missing.js", 404, ""},
 		{"GET", "/api/nope", 404, `"error"`},
-		{"POST", "/documents", 405, ""},
+		{"POST", "/documents", 403, "X-Civic"},
 		{"GET", "/healthz", 200, "ok"},
 	}
 	for _, c := range cases {

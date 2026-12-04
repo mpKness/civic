@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/mpKness/civic/internal/crawljob"
 	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/store"
 )
@@ -28,6 +31,8 @@ type Server struct {
 	policy privacy.Policy
 	log    *slog.Logger
 	ui     fs.FS
+	crawls *crawljob.Manager
+	hosts  map[string]bool
 }
 
 // Options configure a Server.
@@ -37,11 +42,22 @@ type Options struct {
 	Logger *slog.Logger
 	// UI overrides the embedded app (tests, or serving a dev build from disk).
 	UI fs.FS
+	// Crawls enables starting and cancelling crawls. Nil makes the server
+	// read-only.
+	Crawls *crawljob.Manager
+	// AllowedHosts are extra host names (besides localhost and loopback
+	// addresses) that may send requests which change things. This blocks
+	// DNS-rebinding attacks from web pages open in the same browser.
+	AllowedHosts []string
 }
 
 // New returns a Server reading from st.
 func New(st *store.Store, opt Options) *Server {
-	s := &Server{store: st, policy: opt.Policy, log: opt.Logger, ui: opt.UI}
+	s := &Server{store: st, policy: opt.Policy, log: opt.Logger, ui: opt.UI, crawls: opt.Crawls,
+		hosts: map[string]bool{"localhost": true}}
+	for _, h := range opt.AllowedHosts {
+		s.hosts[strings.ToLower(h)] = true
+	}
 	if s.policy == nil {
 		s.policy = privacy.Default{}
 	}
@@ -64,6 +80,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/documents", s.listDocuments)
 	mux.HandleFunc("GET /api/documents/{number}", s.getDocument)
 	mux.HandleFunc("GET /api/facets", s.facets)
+	mux.HandleFunc("GET /api/config", s.config)
+	mux.HandleFunc("GET /api/crawls", s.listCrawls)
+	mux.HandleFunc("POST /api/crawls", s.startCrawl)
+	mux.HandleFunc("GET /api/crawls/{id}", s.getCrawl)
+	mux.HandleFunc("POST /api/crawls/{id}/cancel", s.cancelCrawl)
+	mux.HandleFunc("GET /api/crawls/{id}/events", s.crawlEvents)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
 	})
@@ -72,7 +94,7 @@ func (s *Server) Handler() http.Handler {
 		w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("/", s.app)
-	return s.logRequests(securityHeaders(mux))
+	return s.logRequests(securityHeaders(s.guardWrites(mux)))
 }
 
 // app serves the built UI. Paths that are not files get index.html, so the
@@ -121,10 +143,66 @@ func securityHeaders(h http.Handler) http.Handler {
 	})
 }
 
+// guardWrites only lets requests that change things (anything but GET and
+// HEAD) through when they come from this app's own pages:
+//   - they must carry the X-Civic header, which a cross-site form cannot set
+//     and a cross-site script cannot send without a CORS preflight, which
+//     this server never approves;
+//   - Origin and Sec-Fetch-Site, when the browser sends them, must say
+//     same-origin;
+//   - the Host must be localhost, a loopback address or an allowed host, so a
+//     rebound DNS name cannot reach a server on this machine.
+func (s *Server) guardWrites(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+			h.ServeHTTP(w, r)
+			return
+		}
+		if msg := s.writeRejection(r); msg != "" {
+			s.log.Warn("blocked request", "method", r.Method, "path", r.URL.Path, "reason", msg, "origin", r.Header.Get("Origin"), "host", r.Host)
+			writeError(w, http.StatusForbidden, msg)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) writeRejection(r *http.Request) string {
+	if r.Header.Get("X-Civic") != "1" {
+		return "missing X-Civic header"
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return "cross-site request"
+	}
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		if err != nil || !strings.EqualFold(u.Host, r.Host) {
+			return "cross-origin request"
+		}
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return ""
+	}
+	if !s.hosts[host] {
+		return "host " + host + " is not allowed to make changes (see civic serve --allow-host)"
+	}
+	return ""
+}
+
 type statusWriter struct {
 	http.ResponseWriter
 	status int
 }
+
+// Unwrap lets http.ResponseController reach Flush on the real writer.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *statusWriter) WriteHeader(code int) {
 	w.status = code
