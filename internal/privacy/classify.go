@@ -1,7 +1,9 @@
 package privacy
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -20,9 +22,13 @@ type Classification struct {
 }
 
 // Override is one manual correction, matched on the exact name as written
-// (case and spacing are ignored).
+// (case and spacing are ignored). Instead of Name, an override may give
+// SHA256, the hex SHA-256 of the name lowercased with spaces collapsed, so
+// that a correction about a private person can be shared (as the built-in
+// list is) without publishing their name.
 type Override struct {
-	Name         string `json:"name"`
+	Name         string `json:"name,omitempty"`
+	SHA256       string `json:"sha256,omitempty"`
 	Kind         string `json:"kind"`                   // individual, organization or official
 	Organization string `json:"organization,omitempty"` // shown in place of a withheld individual's name; for an organization, its display name
 	Note         string `json:"note,omitempty"`
@@ -75,7 +81,14 @@ func (c *Classifier) load(b []byte, src string) error {
 		default:
 			return fmt.Errorf("%s: %q: kind must be individual, organization or official, not %q", src, o.Name, o.Kind)
 		}
-		c.overrides[key(o.Name)] = o
+		switch {
+		case o.Name != "":
+			c.overrides[key(o.Name)] = o
+		case len(o.SHA256) == 64:
+			c.overrides["sha256:"+strings.ToLower(o.SHA256)] = o
+		default:
+			return fmt.Errorf("%s: an override needs a name or a 64-character sha256", src)
+		}
 	}
 	return nil
 }
@@ -85,6 +98,20 @@ func (c *Classifier) Overrides() int { return len(c.overrides) }
 
 func key(name string) string { return strings.ToLower(clean(name)) }
 
+// NameHash returns the value an override's sha256 field must hold to match name.
+func NameHash(name string) string {
+	sum := sha256.Sum256([]byte(key(name)))
+	return hex.EncodeToString(sum[:])
+}
+
+func (c *Classifier) override(name string) (Override, bool) {
+	if o, ok := c.overrides[key(name)]; ok {
+		return o, true
+	}
+	o, ok := c.overrides["sha256:"+NameHash(name)]
+	return o, ok
+}
+
 var spaces = regexp.MustCompile(`\s+`)
 
 func clean(s string) string { return strings.TrimSpace(spaces.ReplaceAllString(s, " ")) }
@@ -92,7 +119,7 @@ func clean(s string) string { return strings.TrimSpace(spaces.ReplaceAllString(s
 // Apply fills in SubmitterKind and Organization for testimony whose source
 // did not say what kind of submitter it was. It never changes SubmitterName.
 func (c *Classifier) Apply(t *model.Testimony) Classification {
-	if t.SubmitterKind != model.SubmitterUnknown && c.overrides[key(t.SubmitterName)].Name == "" {
+	if _, ok := c.override(t.SubmitterName); t.SubmitterKind != model.SubmitterUnknown && !ok {
 		return Classification{Kind: t.SubmitterKind, Organization: t.Organization, By: "source"}
 	}
 	cl := c.Classify(t.SubmitterName)
@@ -106,7 +133,7 @@ func (c *Classifier) Apply(t *model.Testimony) Classification {
 // Classify decides what a submitter name is.
 func (c *Classifier) Classify(name string) Classification {
 	name = clean(name)
-	if o, ok := c.overrides[key(name)]; ok {
+	if o, ok := c.override(name); ok {
 		org := o.Organization
 		if org == "" && model.SubmitterKind(o.Kind) == model.SubmitterOrganization {
 			org = name

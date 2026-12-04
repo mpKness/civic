@@ -18,11 +18,16 @@ func (a *app) names(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("names", flag.ContinueOnError)
 	kind := fs.String("kind", "", "only this kind: individual, organization or official")
 	by := fs.String("by", "", "only names classified by: rule, override or source")
+	hash := fs.String("hash", "", "print the sha256 an override needs to match this name, and exit")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if *hash != "" {
+		fmt.Fprintln(a.out, privacy.NameHash(*hash))
+		return nil
+	}
 	if fs.NArg() != 0 {
-		return errors.New("usage: civic names [--kind K] [--by B]")
+		return errors.New("usage: civic names [--kind K] [--by B] [--hash NAME]")
 	}
 	list, err := a.store.SubmitterNames(ctx, *kind, *by)
 	if err != nil {

@@ -224,14 +224,17 @@ run `civic reparse`:
 
 ```json
 [
-  {"name": "Jamie Roy Holy Moly Salon", "kind": "individual", "organization": "Holy Moly Salon"},
+  {"name": "Pat Example Garden Design", "kind": "individual", "organization": "Garden Design"},
   {"name": "Meldel LLC", "kind": "organization"}
 ]
 ```
 
 `kind` is `individual`, `organization` or `official`; names are matched
 ignoring case and spacing. Overrides that apply to everyone belong in
-`internal/privacy/overrides.json`, which is built in.
+`internal/privacy/overrides.json`, which is built in. That file is public,
+so an override about a private person gives `"sha256"` instead of `"name"`:
+the SHA-256 of the name lowercased with spaces collapsed, which
+`civic names --hash "<name>"` prints.
 
 ## Updating the Portland roster
 

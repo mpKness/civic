@@ -35,7 +35,7 @@ Usage:
   civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
-  civic [global flags] names [--kind individual|organization|official] [--by rule|override|source]
+  civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
   civic [global flags] serve [--addr :8080] [--read-only] [--allow-host names] [--show-private]
 
 Global flags:

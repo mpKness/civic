@@ -8,11 +8,13 @@ import (
 	"github.com/mpKness/civic/internal/model"
 )
 
-func TestClassifyRealNames(t *testing.T) {
+func TestClassify(t *testing.T) {
 	c, err := NewClassifier("")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Shaped like entries in Portland's testimony listings. Organization names
+	// are real; every person's name is made up.
 	ind, org := model.SubmitterIndividual, model.SubmitterOrganization
 	cases := []struct {
 		name    string
@@ -29,25 +31,25 @@ func TestClassifyRealNames(t *testing.T) {
 		{"Housing Oregon", org, "Housing Oregon"},
 		{"Portland Community College", org, "Portland Community College"},
 		{"Central City Concern", org, "Central City Concern"},
-		{"Emily Ausman, Holcombe Shop", ind, "Individual (Holcombe Shop)"},
+		{"Ana Lorne, Holcombe Shop", ind, "Individual (Holcombe Shop)"},
 		{"BlueGreen Alliance", org, "BlueGreen Alliance"},
 		// Person with an organization: only the organization is shown.
-		{"Dr. Cherice Bock, 350PDX", ind, "Individual (350PDX)"},
-		{"Sarah Stevenson, Innovative Housing, Inc.", ind, "Individual (Innovative Housing, Inc.)"},
-		{"Sahaan McKelvey - Self Enhancement, Inc.", ind, "Individual (Self Enhancement, Inc.)"},
-		{"Matthew Tietjen, Kellen McCommons, Daniel Kaplan - Pacific University", ind, "Individual (Pacific University)"},
-		{"Diana Meisenhelter, XRPDX", ind, "Individual (XRPDX)"},
+		{"Dr. Mara Quill, 350PDX", ind, "Individual (350PDX)"},
+		{"Tess Varga, Innovative Housing, Inc.", ind, "Individual (Innovative Housing, Inc.)"},
+		{"Rafiq Osei - Self Enhancement, Inc.", ind, "Individual (Self Enhancement, Inc.)"},
+		{"Owen Hale, Kira Lund, Dev Amberly - Pacific University", ind, "Individual (Pacific University)"},
+		{"Nora Fenwick, XRPDX", ind, "Individual (XRPDX)"},
 		{"Jane Doe (Sierra Club)", ind, "Individual (Sierra Club)"},
-		{"Peter Andrews & Jim Mark - Melvin Mark Companies", ind, "Individual (Melvin Mark Companies)"},
-		{"Ear Trumpet Labs/ Philip Graham", ind, "Individual (Ear Trumpet Labs)"},
-		{"Lyf Gildersleeve- flying fish company llc", ind, "Individual (flying fish company llc)"},
+		{"Paul Brandt & Ray Stone - Stone Brandt Companies", ind, "Individual (Stone Brandt Companies)"},
+		{"Ear Trumpet Labs/ Hugo Marsh", ind, "Individual (Ear Trumpet Labs)"},
+		{"Wren Tolliver- flying fish company llc", ind, "Individual (flying fish company llc)"},
 		{"jane doe, Acme LLC", ind, "Individual (Acme LLC)"},
-		{"Gabrielle Knight, LCSW", ind, "Individual"},
-		{"Benjamin Hebert, CPA", ind, "Individual"},
+		{"Iris Knight, LCSW", ind, "Individual"},
+		{"Theo Marchand, CPA", ind, "Individual"},
 		// Individuals: withheld.
-		{"Laura Feldman", ind, "Individual"},
-		{"John Wesley Pimentel", ind, "Individual"},
-		{"Shanika Jones, jr", ind, "Individual"},
+		{"Laura Fennimore", ind, "Individual"},
+		{"John Wesley Abernathy", ind, "Individual"},
+		{"Darnell Jones, jr", ind, "Individual"},
 		{"Anonymous", ind, "Individual"},
 		{"JANE DOE", ind, "Individual"},
 		{"Ellen Church", ind, "Individual"},
@@ -56,8 +58,6 @@ func TestClassifyRealNames(t *testing.T) {
 		// "Person, Two Capitalized Words" could be two people, so it is withheld...
 		{"Jane Doe, John Roe", ind, "Individual"},
 		// Overrides.
-		{"Joseph Cortright, City Observatory", ind, "Individual (City Observatory)"},
-		{"Peggy Shannon, Arbor Lodge", ind, "Individual"},
 		{"meldel  llc", org, "meldel llc"},
 	}
 	for _, tc := range cases {
@@ -75,17 +75,30 @@ func TestClassifyRealNames(t *testing.T) {
 
 func TestOverridesFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "o.json")
-	os.WriteFile(path, []byte(`[{"name":"Laura Feldman","kind":"official","note":"state rep"}]`), 0o644)
+	os.WriteFile(path, []byte(`[{"name":"Pat Example","kind":"official","note":"state rep"}]`), 0o644)
 	c, err := NewClassifier(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cl := c.Classify("Laura Feldman"); cl.Kind != model.SubmitterOfficial || cl.By != "override" {
+	if cl := c.Classify("Pat Example"); cl.Kind != model.SubmitterOfficial || cl.By != "override" {
 		t.Errorf("got %+v", cl)
 	}
 	os.WriteFile(path, []byte(`[{"name":"X","kind":"person"}]`), 0o644)
 	if _, err := NewClassifier(path); err == nil {
 		t.Error("bad kind accepted")
+	}
+	// Matched by hash, so a shared file need not contain the name.
+	os.WriteFile(path, []byte(`[{"sha256":"`+NameHash("Pat  Example, Garden Club")+`","kind":"individual","organization":"Garden Club"}]`), 0o644)
+	c, err = NewClassifier(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl := c.Classify("pat example, garden club"); cl.Kind != model.SubmitterIndividual || cl.By != "override" || cl.Organization != "Garden Club" {
+		t.Errorf("hashed override: got %+v", cl)
+	}
+	os.WriteFile(path, []byte(`[{"kind":"individual"}]`), 0o644)
+	if _, err := NewClassifier(path); err == nil {
+		t.Error("override with neither name nor sha256 accepted")
 	}
 	if _, err := NewClassifier(filepath.Join(t.TempDir(), "missing.json")); err != nil {
 		t.Errorf("missing file should be ignored: %v", err)
