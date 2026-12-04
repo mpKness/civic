@@ -65,8 +65,9 @@ civic -v crawl --since 2026-11-25
 
 Requests are spaced 2+ seconds apart, so a week of documents (about 40, with
 their testimony pages) takes roughly 5 to 10 minutes the first time and much
-less on a re-run, because pages are cached for 24 hours. Add `--limit 5` for
-a quick try. When it finishes, run `civic show <doc-number>` for any document
+less on a re-run, because pages are cached for 24 hours. For a quick try, add
+`--limit 5 --no-testimony` (under a minute); some documents have hundreds of
+testimony entries spread over many pages. When it finishes, run `civic show <doc-number>` for any document
 it listed; its testimony summary appears at the bottom.
 
 ### 5. Reset
