@@ -19,6 +19,21 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
   image:
     runs-on: ubuntu-latest
     steps:
@@ -35,3 +50,8 @@ jobs:
         run: |
           docker run --rm civic:ci help
           docker run --rm -v civic-ci:/data civic:ci reparse
+          docker run -d --name web -p 8080:8080 -v civic-ci:/data civic:ci serve
+          for i in $(seq 1 20); do curl -fs http://localhost:8080/healthz && break; sleep 1; done
+          curl -fs http://localhost:8080/ | grep -q '<div id="app">'
+          curl -fs http://localhost:8080/api/documents | grep -q '"documents"'
+          docker rm -f web

@@ -4,7 +4,8 @@ A free, public tool for following local government: one issue across every
 meeting, motion and vote, with a source for every claim.
 
 Status: early development. This repository currently holds the ingestion
-core and a source adapter for Portland City Council documents. See
+core, a source adapter for Portland City Council documents, and a web UI
+(`civic serve`) for browsing them. See
 [docs/DESIGN.md](docs/DESIGN.md) for the data model and adapter interface.
 
 ## Try it locally
@@ -20,7 +21,6 @@ The repository is private, so clone it with your GitHub credentials (the
 ```sh
 gh repo clone mpKness/civic        # or: git clone git@github.com:mpKness/civic.git
 cd civic
-git checkout ingestion-core        # until PR #1 is merged
 ```
 
 ### 2a. Run with Docker
@@ -70,7 +70,19 @@ less on a re-run, because pages are cached for 24 hours. For a quick try, add
 testimony entries spread over many pages. When it finishes, run `civic show <doc-number>` for any document
 it listed; its testimony summary appears at the bottom.
 
-### 5. Reset
+### 5. Open the web UI
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 -v civic-data:/data civic serve   # Docker
+civic serve                                                             # Go (after building the UI, see below)
+```
+
+Then open http://localhost:8080. The Documents page lists everything in the
+database with search and filters; click a document for its full history,
+roll calls, amendments, files and testimony summary. Names of private
+individuals in testimony are withheld, as in `civic show`. Press Ctrl-C to stop.
+
+### 6. Reset
 
 ```sh
 docker volume rm civic-data        # Docker
@@ -94,6 +106,28 @@ go build -o civic ./cmd/civic
 go test ./...
 ```
 
+The web UI is a Svelte app in `ui/`. Its build output goes to
+`internal/web/dist/` and is embedded in the binary, so build it before
+`go build` (needs Node 22 or newer). Without it, `civic serve` still serves
+the JSON API and shows a "UI not built" page.
+
+```sh
+(cd ui && npm ci && npm run build)
+go build -o civic ./cmd/civic
+```
+
+For UI work, run `civic serve` (it listens on 127.0.0.1:8080) and, in another
+terminal, `cd ui && npm run dev`: Vite serves the app with live reload on
+http://localhost:5173 and forwards `/api` to `civic serve`.
+
+### Web API
+
+`civic serve` answers JSON under `/api`:
+
+- `GET /api/documents?q=&status=&type=&since=&until=&limit=&offset=`: list, most recent activity first
+- `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files and testimony (names filtered by the privacy policy)
+- `GET /api/facets`: statuses and document types present, for filters
+
 ## Container
 
 The image is a static binary on distroless (about 22 MB), runs as a non-root
@@ -106,7 +140,12 @@ docker run --rm -v civic-data:/data civic show 2026-312
 docker run --rm -v civic-data:/data -e CIVIC_USER_AGENT="civic/0.1 (+https://your-contact-url)" civic crawl --since 2026-01-01
 ```
 
-Or with Compose: `docker compose run --rm civic crawl --since 2026-01-01`.
+Or with Compose: `docker compose run --rm civic crawl --since 2026-01-01`, and
+`docker compose up web` for the UI on http://localhost:8080.
+
+`civic serve` is read-only for now and has no login. The image sets
+`CIVIC_ADDR=:8080`; publish the port only on localhost (as above) until
+authentication is added.
 
 `crawl` is a batch job: run it on a schedule (a cron job, Kubernetes CronJob,
 Cloud Run job, ECS scheduled task) against the same persistent volume. SQLite
@@ -120,14 +159,16 @@ civic fetch https://www.portland.gov/council/documents/ordinance/title-17-bulk-f
 civic show 2026-312          # or by ordinance number: civic show 192251
 civic crawl --since 2026-01-01
 civic reparse                # re-run parsers over stored pages, no network
+civic serve                  # web UI on http://127.0.0.1:8080 (--addr :8080 to listen on all interfaces)
 ```
 
 Everything goes in `./data` (override with `--data` or `CIVIC_DATA`):
 `civic.db` (SQLite) and `raw/` (every fetched page, addressed by SHA-256).
 
 `crawl` options: `--until`, `--no-testimony`, `--with-files` (downloads PDFs,
-some are 70 MB), `--refresh`, `--limit N`. `show --show-private` displays
-testimony names that are withheld by default.
+some are 70 MB), `--refresh`, `--limit N`. `show --show-private` and
+`serve --show-private` display testimony names that are withheld by default;
+never use `serve --show-private` on a server others can reach.
 
 ## Scraping politely
 

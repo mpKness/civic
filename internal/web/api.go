@@ -1,0 +1,378 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/mpKness/civic/internal/model"
+	"github.com/mpKness/civic/internal/store"
+)
+
+// The JSON API returns view models built for the UI. Testimony names pass
+// through the privacy policy here, so withheld names never reach the browser.
+
+type documentListJSON struct {
+	Documents []documentSummaryJSON `json:"documents"`
+	More      bool                  `json:"more"`
+	Offset    int                   `json:"offset"`
+	Limit     int                   `json:"limit"`
+}
+
+type documentSummaryJSON struct {
+	Number       string `json:"number"`
+	DocType      string `json:"docType"`
+	Title        string `json:"title"`
+	ShortTitle   string `json:"shortTitle,omitempty"`
+	Status       string `json:"status"`
+	StatusRaw    string `json:"statusRaw"`
+	LastActivity string `json:"lastActivity"`
+	Events       int    `json:"events"`
+}
+
+type facetsJSON struct {
+	Statuses []string `json:"statuses"`
+	DocTypes []string `json:"docTypes"`
+}
+
+type documentJSON struct {
+	Number          string           `json:"number"`
+	Identifiers     []identifierJSON `json:"identifiers"`
+	DocType         string           `json:"docType"`
+	Title           string           `json:"title"`
+	ShortTitle      string           `json:"shortTitle,omitempty"`
+	Status          string           `json:"status"`
+	StatusRaw       string           `json:"statusRaw"`
+	AmendedByBody   bool             `json:"amendedByBody"`
+	IntroducedBy    string           `json:"introducedBy,omitempty"`
+	Department      string           `json:"department,omitempty"`
+	FinalActionDate string           `json:"finalActionDate,omitempty"`
+	EffectiveDate   string           `json:"effectiveDate,omitempty"`
+	SourceURL       string           `json:"sourceUrl,omitempty"`
+	FetchedAt       string           `json:"fetchedAt,omitempty"`
+	Issues          []string         `json:"issues"`
+	Events          []eventJSON      `json:"events"`
+	Amendments      []amendmentJSON  `json:"amendments"`
+	Files           []fileJSON       `json:"files"`
+	Testimony       testimonyJSON    `json:"testimony"`
+}
+
+type identifierJSON struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+type eventJSON struct {
+	Seq        int            `json:"seq"`
+	Date       string         `json:"date"`
+	Body       string         `json:"body"`
+	AgendaKind string         `json:"agendaKind,omitempty"`
+	AgendaItem string         `json:"agendaItem,omitempty"`
+	AgendaURL  string         `json:"agendaUrl,omitempty"`
+	Action     string         `json:"action"`
+	ActionRaw  string         `json:"actionRaw"`
+	Motions    []motionJSON   `json:"motions"`
+	RollCalls  []rollCallJSON `json:"rollCalls"` // not tied to a motion
+	Notes      []string       `json:"notes"`
+}
+
+type motionJSON struct {
+	Text      string         `json:"text"`
+	Amendment string         `json:"amendment,omitempty"`
+	Mover     *nameJSON      `json:"mover,omitempty"`
+	Seconder  *nameJSON      `json:"seconder,omitempty"`
+	Result    string         `json:"result,omitempty"`
+	RollCalls []rollCallJSON `json:"rollCalls"`
+}
+
+type nameJSON struct {
+	Name       string `json:"name"`
+	Unresolved bool   `json:"unresolved,omitempty"` // matched no one in the roster
+}
+
+type rollCallJSON struct {
+	Question string          `json:"question,omitempty"`
+	Result   string          `json:"result,omitempty"`
+	Groups   []voteGroupJSON `json:"groups"`
+}
+
+type voteGroupJSON struct {
+	Label string     `json:"label"` // as the source wrote it, e.g. "Aye"
+	Value string     `json:"value"` // normalized: yes, no, abstain, absent, ...
+	Names []nameJSON `json:"names"`
+}
+
+type amendmentJSON struct {
+	Label     string `json:"label"`
+	Status    string `json:"status,omitempty"`
+	StatusRaw string `json:"statusRaw,omitempty"`
+	OfferedOn string `json:"offeredOn,omitempty"`
+	URL       string `json:"url,omitempty"`
+}
+
+type fileJSON struct {
+	Kind       string `json:"kind"`
+	Label      string `json:"label"`
+	URL        string `json:"url"`
+	Size       string `json:"size,omitempty"`
+	Downloaded bool   `json:"downloaded"`
+}
+
+type testimonyJSON struct {
+	Total  int                 `json:"total"`
+	Counts []positionCountJSON `json:"counts"`
+	Items  []testimonyItemJSON `json:"items"`
+}
+
+type positionCountJSON struct {
+	Position string `json:"position"`
+	Count    int    `json:"count"`
+}
+
+type testimonyItemJSON struct {
+	Name     string `json:"name"`
+	Withheld bool   `json:"withheld"`
+	Position string `json:"position"`
+}
+
+func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := store.DocumentFilter{
+		Query:   q.Get("q"),
+		Status:  q.Get("status"),
+		DocType: q.Get("type"),
+	}
+	var err error
+	if f.Since, err = optDate(q.Get("since")); err != nil {
+		s.badRequest(w, "since: "+err.Error())
+		return
+	}
+	if f.Until, err = optDate(q.Get("until")); err != nil {
+		s.badRequest(w, "until: "+err.Error())
+		return
+	}
+	if f.Limit, err = optInt(q.Get("limit"), 50); err != nil || f.Limit < 1 || f.Limit > 200 {
+		s.badRequest(w, "limit must be 1 to 200")
+		return
+	}
+	if f.Offset, err = optInt(q.Get("offset"), 0); err != nil || f.Offset < 0 {
+		s.badRequest(w, "offset must be 0 or more")
+		return
+	}
+	docs, more, err := s.store.ListDocuments(r.Context(), f)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out := documentListJSON{Documents: []documentSummaryJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
+	for _, d := range docs {
+		out.Documents = append(out.Documents, documentSummaryJSON{
+			Number: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
+			Status: string(d.Status), StatusRaw: d.StatusRaw, LastActivity: d.LastActivity.String(), Events: d.Events,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) facets(w http.ResponseWriter, r *http.Request) {
+	st, types, err := s.store.DocumentFacets(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, facetsJSON{Statuses: nonNil(st), DocTypes: nonNil(types)})
+}
+
+func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	key := r.PathValue("number")
+	ids, err := s.store.FindDocuments(ctx, key)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if len(ids) == 0 {
+		writeError(w, http.StatusNotFound, "no document "+strconv.Quote(key))
+		return
+	}
+	g, err := s.store.LoadDocument(ctx, ids[0])
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no document "+strconv.Quote(key))
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	names, err := s.store.PersonNames(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	ts, err := s.store.Testimony(ctx, g.Document.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out := s.documentView(g, names, ts)
+	if rec, err := s.store.SourceRecordByID(ctx, g.Document.SourceRecordID); err == nil {
+		if out.SourceURL == "" {
+			out.SourceURL = httpURL(rec.URL)
+		}
+		out.FetchedAt = rec.FetchedAt.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	if issues, err := s.store.IssuesForDocument(ctx, g.Document.ID); err == nil {
+		for _, i := range issues {
+			out.Issues = append(out.Issues, i.Title)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string, ts []model.Testimony) documentJSON {
+	d := g.Document
+	out := documentJSON{
+		Number: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
+		Status: string(d.Status), StatusRaw: d.StatusRaw, AmendedByBody: d.AmendedByBody,
+		IntroducedBy: d.IntroducedByText, Department: d.Department,
+		FinalActionDate: d.FinalActionDate.String(), EffectiveDate: d.EffectiveDate.String(),
+		SourceURL:   httpURL(d.CanonicalURL),
+		Identifiers: []identifierJSON{}, Issues: []string{}, Events: []eventJSON{},
+		Amendments: []amendmentJSON{}, Files: []fileJSON{},
+	}
+	for _, x := range g.Identifiers {
+		out.Identifiers = append(out.Identifiers, identifierJSON{Label: identifierLabel(x.Scheme), Value: x.Value})
+	}
+	for _, e := range g.Events {
+		ev := eventJSON{
+			Seq: e.Event.Seq, Date: e.Event.OccurredOn.String(), Body: e.BodyName,
+			AgendaKind: e.Event.AgendaKind, AgendaItem: e.Event.AgendaItemRef,
+			Action: string(e.Event.Action), ActionRaw: e.Event.ActionRaw,
+			Motions: []motionJSON{}, RollCalls: []rollCallJSON{}, Notes: []string{},
+		}
+		if e.Meeting != nil {
+			ev.AgendaURL = httpURL(e.Meeting.AgendaURL)
+		}
+		byMotion := map[int][]rollCallJSON{}
+		for _, rc := range e.RollCalls {
+			byMotion[rc.MotionIndex] = append(byMotion[rc.MotionIndex], rollCallView(rc, names))
+		}
+		for i, m := range e.Motions {
+			mv := motionJSON{
+				Text: m.TextRaw, Amendment: m.AmendmentLabel, Result: string(m.Result),
+				Mover: personName(names, m.MoverNameRaw, m.MoverPersonID), Seconder: personName(names, m.SeconderNameRaw, m.SeconderPersonID),
+				RollCalls: nonNil(byMotion[i]),
+			}
+			ev.Motions = append(ev.Motions, mv)
+		}
+		ev.RollCalls = nonNil(byMotion[-1])
+		for _, n := range strings.Split(e.Event.NotesRaw, "\n") {
+			if n = strings.TrimSpace(n); n != "" {
+				ev.Notes = append(ev.Notes, n)
+			}
+		}
+		out.Events = append(out.Events, ev)
+	}
+	for _, a := range g.Amendments {
+		out.Amendments = append(out.Amendments, amendmentJSON{Label: a.Label, Status: a.Status, StatusRaw: a.StatusRaw, OfferedOn: a.OfferedOn.String(), URL: httpURL(a.FileURL)})
+	}
+	for _, f := range g.Files {
+		out.Files = append(out.Files, fileJSON{Kind: string(f.Kind), Label: f.Label, URL: httpURL(f.URL), Size: f.SizeText, Downloaded: f.FetchedRecordID != 0})
+	}
+	out.Testimony = s.testimonyView(ts)
+	return out
+}
+
+func (s *Server) testimonyView(ts []model.Testimony) testimonyJSON {
+	out := testimonyJSON{Total: len(ts), Counts: []positionCountJSON{}, Items: []testimonyItemJSON{}}
+	counts := map[string]int{}
+	for _, t := range ts {
+		pos := t.PositionRaw
+		if pos == "" {
+			pos = "No position given"
+		}
+		counts[pos]++
+		name, shown := s.policy.DisplayName(t)
+		out.Items = append(out.Items, testimonyItemJSON{Name: name, Withheld: !shown, Position: pos})
+	}
+	for p, n := range counts {
+		out.Counts = append(out.Counts, positionCountJSON{Position: p, Count: n})
+	}
+	sort.Slice(out.Counts, func(i, j int) bool {
+		if out.Counts[i].Count != out.Counts[j].Count {
+			return out.Counts[i].Count > out.Counts[j].Count
+		}
+		return out.Counts[i].Position < out.Counts[j].Position
+	})
+	return out
+}
+
+func rollCallView(rc model.RollCallGraph, names map[model.ID]string) rollCallJSON {
+	out := rollCallJSON{Question: rc.RollCall.QuestionRaw, Result: string(rc.RollCall.Result), Groups: []voteGroupJSON{}}
+	idx := map[string]int{}
+	for _, v := range rc.Votes {
+		label := v.ValueRaw
+		if label == "" {
+			label = string(v.Value)
+		}
+		i, ok := idx[label]
+		if !ok {
+			i = len(out.Groups)
+			idx[label] = i
+			out.Groups = append(out.Groups, voteGroupJSON{Label: label, Value: string(v.Value), Names: []nameJSON{}})
+		}
+		out.Groups[i].Names = append(out.Groups[i].Names, *personName(names, v.NameRaw, v.PersonID))
+	}
+	return out
+}
+
+// personName shows the source's own wording and flags names that matched no
+// one in the roster. It returns nil when the source recorded no name.
+func personName(names map[model.ID]string, raw string, id model.ID) *nameJSON {
+	if raw == "" {
+		return nil
+	}
+	return &nameJSON{Name: raw, Unresolved: id == 0}
+}
+
+// httpURL passes through only absolute http(s) URLs, so scraped links can't
+// carry javascript: or other schemes into the UI.
+func httpURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return u.String()
+}
+
+func identifierLabel(scheme string) string {
+	l := strings.ReplaceAll(scheme, "_", " ")
+	if l == "" {
+		return l
+	}
+	return strings.ToUpper(l[:1]) + l[1:]
+}
+
+func optDate(s string) (model.Date, error) {
+	if s == "" {
+		return model.Date{}, nil
+	}
+	return model.ParseDate(s)
+}
+
+func optInt(s string, def int) (int, error) {
+	if s == "" {
+		return def, nil
+	}
+	return strconv.Atoi(s)
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}

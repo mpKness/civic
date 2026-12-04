@@ -1,11 +1,21 @@
 # syntax=docker/dockerfile:1
 
+# Build the web UI (Svelte) into internal/web/dist, which the binary embeds.
+FROM node:22-alpine AS ui
+WORKDIR /src/ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci
+COPY ui/ ./
+COPY internal/web/dist/.gitignore /src/internal/web/dist/.gitignore
+RUN npm run build
+
 # Build a static binary (pure-Go SQLite, so no cgo is needed).
 FROM golang:1.24-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=ui /src/internal/web/dist/ internal/web/dist/
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags="-s -w" -o /out/civic ./cmd/civic \
  && mkdir -p /out/data
 
@@ -16,6 +26,9 @@ COPY --from=build /out/civic /usr/local/bin/civic
 # runtime user so a fresh named volume mounted there is writable.
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 ENV CIVIC_DATA=/data
+# `civic serve` listens on all interfaces inside the container.
+ENV CIVIC_ADDR=:8080
+EXPOSE 8080
 VOLUME ["/data"]
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/civic"]

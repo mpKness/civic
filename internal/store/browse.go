@@ -1,0 +1,142 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+
+	"github.com/mpKness/civic/internal/model"
+)
+
+// DocumentFilter narrows ListDocuments. Zero values mean "any".
+type DocumentFilter struct {
+	Query   string // matched against number, identifiers and titles
+	Status  string // normalized status, e.g. "passed"
+	DocType string
+	Since   model.Date // last activity on or after
+	Until   model.Date // last activity on or before
+	Limit   int        // default 50
+	Offset  int
+}
+
+// DocumentSummary is one row of a document listing.
+type DocumentSummary struct {
+	ID           model.ID
+	ExternalID   string
+	DocType      string
+	Title        string
+	ShortTitle   string
+	Status       model.DocumentStatus
+	StatusRaw    string
+	LastActivity model.Date // latest history date, else final action date
+	Events       int
+}
+
+// lastActivitySQL is the date a document was last acted on.
+const lastActivitySQL = `COALESCE((SELECT MAX(e.occurred_on) FROM document_event e WHERE e.document_id = d.id AND e.occurred_on <> ''), d.final_action_date)`
+
+// ListDocuments returns documents matching f, most recent activity first,
+// and whether more rows follow.
+func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]DocumentSummary, bool, error) {
+	if f.Limit <= 0 {
+		f.Limit = 50
+	}
+	var where []string
+	var args []any
+	if q := strings.TrimSpace(f.Query); q != "" {
+		like := "%" + escapeLike(q) + "%"
+		where = append(where, `(d.external_id = ? OR d.title LIKE ? ESCAPE '\' OR d.short_title LIKE ? ESCAPE '\'
+			OR d.id IN (SELECT document_id FROM document_identifier WHERE value = ?))`)
+		args = append(args, q, like, like, q)
+	}
+	if f.Status != "" {
+		where = append(where, `d.status = ?`)
+		args = append(args, f.Status)
+	}
+	if f.DocType != "" {
+		where = append(where, `d.doc_type = ?`)
+		args = append(args, f.DocType)
+	}
+	if !f.Since.IsZero() {
+		where = append(where, `last_activity >= ?`)
+		args = append(args, f.Since.String())
+	}
+	if !f.Until.IsZero() {
+		where = append(where, `last_activity <= ?`)
+		args = append(args, f.Until.String())
+	}
+	q := `SELECT * FROM (
+		SELECT d.id, d.external_id, d.doc_type, d.title, d.status, d.status_raw, d.short_title,
+			` + lastActivitySQL + ` AS last_activity,
+			(SELECT count(*) FROM document_event e WHERE e.document_id = d.id) AS events
+		FROM document d) d`
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
+	q += ` ORDER BY last_activity DESC, external_id DESC LIMIT ? OFFSET ?`
+	args = append(args, f.Limit+1, f.Offset)
+
+	var out []DocumentSummary
+	err := s.each(ctx, q, args, func(r *sql.Rows) error {
+		var d DocumentSummary
+		var status, last string
+		if err := r.Scan(&d.ID, &d.ExternalID, &d.DocType, &d.Title, &status, &d.StatusRaw, &d.ShortTitle, &last, &d.Events); err != nil {
+			return err
+		}
+		d.Status, d.LastActivity = model.DocumentStatus(status), dateOf(last)
+		out = append(out, d)
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	more := len(out) > f.Limit
+	if more {
+		out = out[:f.Limit]
+	}
+	return out, more, nil
+}
+
+// DocumentFacets returns the distinct statuses and document types present,
+// for filter menus.
+func (s *Store) DocumentFacets(ctx context.Context) (statuses, types []string, err error) {
+	err = s.each(ctx, `SELECT DISTINCT status FROM document WHERE status <> '' ORDER BY 1`, nil, func(r *sql.Rows) error {
+		var v string
+		if err := r.Scan(&v); err != nil {
+			return err
+		}
+		statuses = append(statuses, v)
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	err = s.each(ctx, `SELECT DISTINCT doc_type FROM document WHERE doc_type <> '' ORDER BY 1`, nil, func(r *sql.Rows) error {
+		var v string
+		if err := r.Scan(&v); err != nil {
+			return err
+		}
+		types = append(types, v)
+		return nil
+	})
+	return statuses, types, err
+}
+
+// PersonNames maps person IDs to display names.
+func (s *Store) PersonNames(ctx context.Context) (map[model.ID]string, error) {
+	out := map[model.ID]string{}
+	err := s.each(ctx, `SELECT id, display_name FROM person`, nil, func(r *sql.Rows) error {
+		var id model.ID
+		var n string
+		if err := r.Scan(&id, &n); err != nil {
+			return err
+		}
+		out[id] = n
+		return nil
+	})
+	return out, err
+}
+
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
