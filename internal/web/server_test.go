@@ -145,6 +145,9 @@ func TestGetDocumentAPI(t *testing.T) {
 	if d.Testimony.Total != 3 || d.Testimony.Counts[0].Position != "Support" || d.Testimony.Counts[0].Count != 2 {
 		t.Errorf("testimony = %+v", d.Testimony)
 	}
+	if len(d.Testimony.Organizations) != 1 || d.Testimony.Organizations[0].Name != "Neighbors United" || d.Testimony.Private.Total != 2 {
+		t.Errorf("testimony groups = %+v", d.Testimony)
+	}
 
 	if w := get(t, h, "GET", "/api/documents/9999-9"); w.Code != 404 || !strings.Contains(w.Body.String(), `"error"`) {
 		t.Errorf("missing document: %d %s", w.Code, w.Body)
@@ -159,8 +162,8 @@ func TestPrivateNamesNeverSent(t *testing.T) {
 			t.Errorf("default policy leaked %q", name)
 		}
 	}
-	if !strings.Contains(body, "Neighbors United") || !strings.Contains(body, privacy.Placeholder) {
-		t.Errorf("expected organization and placeholder in %s", body)
+	if !strings.Contains(body, "Neighbors United") || !strings.Contains(body, `"private":{"total":2`) {
+		t.Errorf("expected organization and private count in %s", body)
 	}
 	body = get(t, New(st, Options{UI: testUI, Policy: privacy.ShowAll{}}).Handler(), "GET", "/api/documents/2026-1").Body.String()
 	if !strings.Contains(body, "Jane Private") {

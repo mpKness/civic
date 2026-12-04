@@ -1,5 +1,6 @@
 [
   {"name": "Joseph Cortright, City Observatory", "kind": "individual", "organization": "City Observatory", "note": "City Observatory is a think tank; the rules can't tell it from a second person's name"},
   {"name": "Peggy Shannon, Arbor Lodge", "kind": "individual", "note": "Arbor Lodge is a neighborhood, not a group"},
-  {"name": "Meldel LLC", "kind": "organization", "note": "a business; shown like any other organization"}
+  {"name": "Meldel LLC", "kind": "organization", "note": "a business; shown like any other organization"},
+  {"name": "Jamie Roy Holy Moly Salon", "kind": "individual", "organization": "Holy Moly Salon", "note": "a person's name followed by their business, with no separator"}
 ]

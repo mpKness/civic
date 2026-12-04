@@ -179,6 +179,7 @@ civic fetch https://www.portland.gov/council/documents/ordinance/title-17-bulk-f
 civic show 2026-312          # or by ordinance number: civic show 192251
 civic crawl --since 2026-01-01
 civic reparse                # re-run parsers over stored pages, no network
+civic names                  # testimony names and how each is shown publicly
 civic serve                  # web UI on http://127.0.0.1:8080 (--addr :8080 to listen on all interfaces, --read-only to turn off crawl controls)
 ```
 
@@ -201,6 +202,36 @@ never use `serve --show-private` on a server others can reach.
 
 A crawl of one week of Portland documents (about 40 documents with their
 testimony pages) takes about 6 minutes on first run.
+
+## Testimony names
+
+Testimony is stored exactly as submitted. What is shown publicly is decided
+when a page is parsed:
+
+- **Organizations and officials** are shown by name. A name counts as an
+  organization only when it carries a clear marker (Inc, LLC, Association,
+  Coalition, College, an acronym such as ACLU or 350PDX, ...).
+- **"Person, Organization"** entries (also "Org / Person", "Person - Org")
+  are treated as an individual who named a group: only the group is shown.
+- **Everyone else** is an individual. Their names are withheld and they
+  appear only as counts per position.
+
+When the rules can't tell, the name is withheld; that is the safe mistake.
+`civic names` lists every submitter name with how it will appear publicly
+(`--kind organization` or `--by rule` to narrow it). To correct one, add it
+to `<data>/testimony-overrides.json` (or `--testimony-overrides <file>`) and
+run `civic reparse`:
+
+```json
+[
+  {"name": "Jamie Roy Holy Moly Salon", "kind": "individual", "organization": "Holy Moly Salon"},
+  {"name": "Meldel LLC", "kind": "organization"}
+]
+```
+
+`kind` is `individual`, `organization` or `official`; names are matched
+ignoring case and spacing. Overrides that apply to everyone belong in
+`internal/privacy/overrides.json`, which is built in.
 
 ## Updating the Portland roster
 
