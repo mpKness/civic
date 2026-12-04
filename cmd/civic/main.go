@@ -1,0 +1,134 @@
+// Command civic ingests and shows local government records.
+//
+//	civic fetch <url>                 fetch one page, store it raw, parse it
+//	civic crawl --since 2026-01-01    discover and ingest documents by meeting date
+//	civic show <doc-number>           print a document with its full history
+//	civic reparse                     re-run parsers over stored pages (offline)
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"time"
+
+	"github.com/mpKness/civic/internal/fetch"
+	"github.com/mpKness/civic/internal/ingest"
+	"github.com/mpKness/civic/internal/rawstore"
+	"github.com/mpKness/civic/internal/source"
+	"github.com/mpKness/civic/internal/source/portland"
+	"github.com/mpKness/civic/internal/store"
+)
+
+const usage = `civic: follow local government records
+
+Usage:
+  civic [global flags] fetch [--refresh] <url>
+  civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
+  civic [global flags] show [--show-private] <doc-number>
+  civic [global flags] reparse [--adapter ID]
+
+Global flags:
+`
+
+// app holds what every subcommand needs.
+type app struct {
+	store  *store.Store
+	raw    *rawstore.Store
+	ingest *ingest.Ingester
+	out    io.Writer
+	log    *slog.Logger
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "civic:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	global := flag.NewFlagSet("civic", flag.ContinueOnError)
+	global.SetOutput(stderr)
+	global.Usage = func() {
+		fmt.Fprint(stderr, usage)
+		global.PrintDefaults()
+	}
+	dataDir := global.String("data", envOr("CIVIC_DATA", "data"), "data directory (database and raw pages)")
+	dbPath := global.String("db", "", "database path (default <data>/civic.db)")
+	ua := global.String("user-agent", envOr("CIVIC_USER_AGENT", fetch.DefaultUserAgent), "User-Agent sent with every request; include a contact URL")
+	interval := global.Duration("interval", 2*time.Second, "minimum delay between requests to the same host")
+	verbose := global.Bool("v", false, "verbose logging")
+	if err := global.Parse(args); err != nil {
+		return err
+	}
+	if global.NArg() == 0 {
+		global.Usage()
+		return errors.New("missing command")
+	}
+	switch global.Arg(0) {
+	case "help", "-h", "--help":
+		global.Usage()
+		return nil
+	case "fetch", "crawl", "show", "reparse":
+	default:
+		global.Usage()
+		return fmt.Errorf("unknown command %q", global.Arg(0))
+	}
+	if *interval < time.Second {
+		return errors.New("--interval must be at least 1s")
+	}
+
+	level := slog.LevelWarn
+	if *verbose {
+		level = slog.LevelInfo
+	}
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+
+	if err := os.MkdirAll(*dataDir, 0o755); err != nil {
+		return err
+	}
+	if *dbPath == "" {
+		*dbPath = filepath.Join(*dataDir, "civic.db")
+	}
+	st, err := store.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("open database %s (is the data directory writable?): %w", *dbPath, err)
+	}
+	defer st.Close()
+	raw, err := rawstore.New(filepath.Join(*dataDir, "raw"))
+	if err != nil {
+		return err
+	}
+	f := fetch.New(st, raw, fetch.Options{UserAgent: *ua, MinInterval: *interval, Logger: log})
+	reg := source.NewRegistry(portland.New())
+	a := &app{store: st, raw: raw, ingest: ingest.New(st, raw, f, reg, log), out: stdout, log: log}
+
+	cmd, rest := global.Arg(0), global.Args()[1:]
+	switch cmd {
+	case "fetch":
+		return a.fetch(ctx, rest)
+	case "crawl":
+		return a.crawl(ctx, rest)
+	case "show":
+		return a.show(ctx, rest)
+	case "reparse":
+		return a.reparse(ctx, rest)
+	}
+	return fmt.Errorf("unknown command %q", cmd)
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
