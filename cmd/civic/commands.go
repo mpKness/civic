@@ -286,9 +286,31 @@ func (a *app) printDocument(ctx context.Context, id model.ID, policy privacy.Pol
 		parts = append(parts, fmt.Sprintf("%s: %d", k, counts[k]))
 	}
 	fmt.Fprintf(w, " (%s)\n", strings.Join(parts, ", "))
-	for _, t := range ts {
-		name, _ := policy.DisplayName(t)
-		fmt.Fprintf(w, "  - %s, %s\n", name, firstNonEmpty(t.PositionRaw, "no position given"))
+	tg := privacy.Group(ts, policy)
+	entry := func(e privacy.Entry) string {
+		if e.Count > 1 {
+			return fmt.Sprintf("%s, %s (%d entries)", e.Name, e.Position, e.Count)
+		}
+		return fmt.Sprintf("%s, %s", e.Name, e.Position)
+	}
+	if len(tg.Named) > 0 {
+		fmt.Fprintln(w, "  Organizations and officials:")
+		for _, e := range tg.Named {
+			fmt.Fprintln(w, "    -", entry(e))
+		}
+	}
+	if len(tg.Affiliated) > 0 {
+		fmt.Fprintln(w, "  Individuals who named a group (names withheld):")
+		for _, e := range tg.Affiliated {
+			fmt.Fprintln(w, "    -", entry(e))
+		}
+	}
+	if tg.PrivateTotal > 0 {
+		var parts []string
+		for _, e := range tg.Private {
+			parts = append(parts, fmt.Sprintf("%s: %d", e.Position, e.Count))
+		}
+		fmt.Fprintf(w, "  Other individuals (names withheld): %d (%s)\n", tg.PrivateTotal, strings.Join(parts, ", "))
 	}
 	return nil
 }

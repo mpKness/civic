@@ -13,6 +13,7 @@ import (
 
 	"github.com/mpKness/civic/internal/fetch"
 	"github.com/mpKness/civic/internal/model"
+	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/rawstore"
 	"github.com/mpKness/civic/internal/source"
 	"github.com/mpKness/civic/internal/store"
@@ -25,6 +26,10 @@ type Ingester struct {
 	Fetcher  *fetch.Client
 	Registry *source.Registry
 	Log      *slog.Logger
+	// Classifier decides whether testimony submitters are organizations or
+	// individuals when the source doesn't say. Nil leaves them unknown
+	// (and so withheld).
+	Classifier *privacy.Classifier
 
 	setup      map[string]*adapterState
 	aliasCache map[model.ID][]model.PersonAlias // by body
@@ -132,6 +137,11 @@ func (in *Ingester) save(ctx context.Context, a source.Adapter, st *adapterState
 		}
 		if err != nil {
 			return err
+		}
+		if in.Classifier != nil {
+			for i := range b.Items {
+				b.Items[i].ClassifiedBy = in.Classifier.Apply(&b.Items[i]).By
+			}
 		}
 		if err := in.Store.ReplaceTestimony(ctx, docID, out.Record.URL, b.Items); err != nil {
 			return err

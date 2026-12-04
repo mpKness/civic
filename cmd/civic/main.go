@@ -21,6 +21,7 @@ import (
 
 	"github.com/mpKness/civic/internal/fetch"
 	"github.com/mpKness/civic/internal/ingest"
+	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/rawstore"
 	"github.com/mpKness/civic/internal/source"
 	"github.com/mpKness/civic/internal/source/portland"
@@ -34,6 +35,7 @@ Usage:
   civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
+  civic [global flags] names [--kind individual|organization|official] [--by rule|override|source]
   civic [global flags] serve [--addr :8080] [--read-only] [--allow-host names] [--show-private]
 
 Global flags:
@@ -69,6 +71,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	ua := global.String("user-agent", envOr("CIVIC_USER_AGENT", fetch.DefaultUserAgent), "User-Agent sent with every request; include a contact URL")
 	interval := global.Duration("interval", 2*time.Second, "minimum delay between requests to the same host")
 	verbose := global.Bool("v", false, "verbose logging")
+	overrides := global.String("testimony-overrides", "", "manual corrections for testimony names, JSON (default <data>/testimony-overrides.json if present)")
 	if err := global.Parse(args); err != nil {
 		return err
 	}
@@ -80,7 +83,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "help", "-h", "--help":
 		global.Usage()
 		return nil
-	case "fetch", "crawl", "show", "reparse", "serve":
+	case "fetch", "crawl", "show", "reparse", "serve", "names":
 	default:
 		global.Usage()
 		return fmt.Errorf("unknown command %q", global.Arg(0))
@@ -112,7 +115,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	f := fetch.New(st, raw, fetch.Options{UserAgent: *ua, MinInterval: *interval, Logger: log})
 	reg := source.NewRegistry(portland.New())
-	a := &app{store: st, raw: raw, ingest: ingest.New(st, raw, f, reg, log), out: stdout, log: log}
+	if *overrides == "" {
+		*overrides = filepath.Join(*dataDir, "testimony-overrides.json")
+	}
+	cls, err := privacy.NewClassifier(*overrides)
+	if err != nil {
+		return fmt.Errorf("testimony overrides: %w", err)
+	}
+	in := ingest.New(st, raw, f, reg, log)
+	in.Classifier = cls
+	a := &app{store: st, raw: raw, ingest: in, out: stdout, log: log}
 
 	cmd, rest := global.Arg(0), global.Args()[1:]
 	switch cmd {
@@ -126,6 +138,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.reparse(ctx, rest)
 	case "serve":
 		return a.serve(ctx, rest)
+	case "names":
+		return a.names(ctx, rest)
 	}
 	return fmt.Errorf("unknown command %q", cmd)
 }

@@ -421,10 +421,10 @@ func (s *Store) ReplaceTestimony(ctx context.Context, docID model.ID, sourceURL 
 			t.DocumentID = docID
 			if err := tx.QueryRowContext(ctx, `
 				INSERT INTO testimony(document_id, event_id, submitter_name, organization, submitter_kind, position, position_raw,
-					comment, submitted_at, channel, external_id, source_record_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+					comment, submitted_at, channel, external_id, classified_by, source_record_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 				docID, nullID(t.EventID), t.SubmitterName, t.Organization, string(t.SubmitterKind), string(t.Position),
-				t.PositionRaw, t.Comment, timeStr(t.SubmittedAt), t.Channel, t.ExternalID, t.SourceRecordID).Scan(&t.ID); err != nil {
+				t.PositionRaw, t.Comment, timeStr(t.SubmittedAt), t.Channel, t.ExternalID, t.ClassifiedBy, t.SourceRecordID).Scan(&t.ID); err != nil {
 				return err
 			}
 		}
@@ -437,13 +437,13 @@ func (s *Store) Testimony(ctx context.Context, docID model.ID) ([]model.Testimon
 	var out []model.Testimony
 	err := s.each(ctx, `
 		SELECT id, event_id, submitter_name, organization, submitter_kind, position, position_raw, comment, submitted_at,
-			channel, external_id, source_record_id
+			channel, external_id, classified_by, source_record_id
 		FROM testimony WHERE document_id = ? ORDER BY submitted_at, id`, []any{docID}, func(r *sql.Rows) error {
 		t := model.Testimony{DocumentID: docID}
 		var event sql.NullInt64
 		var kind, pos, at string
 		if err := r.Scan(&t.ID, &event, &t.SubmitterName, &t.Organization, &kind, &pos, &t.PositionRaw, &t.Comment, &at,
-			&t.Channel, &t.ExternalID, &t.SourceRecordID); err != nil {
+			&t.Channel, &t.ExternalID, &t.ClassifiedBy, &t.SourceRecordID); err != nil {
 			return err
 		}
 		t.EventID, t.SubmitterKind, t.Position, t.SubmittedAt = idOf(event), model.SubmitterKind(kind), model.Position(pos), timeOf(at)
