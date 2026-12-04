@@ -3,12 +3,15 @@
   import Documents from './routes/Documents.svelte';
   import Document from './routes/Document.svelte';
   import NotFound from './routes/NotFound.svelte';
+  import Crawls from './routes/Crawls.svelte';
+  import './lib/config.svelte.js';
 
   let page = $derived.by(() => {
     const p = route.path.replace(/\/+$/, '') || '/';
     if (p === '/' || p === '/documents') return { view: 'documents' };
     const m = p.match(/^\/documents\/([^/]+)$/);
     if (m) return { view: 'document', number: decodeURIComponent(m[1]) };
+    if (p === '/crawls') return { view: 'crawls' };
     return { view: 'notfound' };
   });
 </script>
@@ -24,12 +27,15 @@
         civic
       </a>
       <nav class="flex gap-1 text-sm">
-        <a
-          href="/documents"
-          class="rounded-md px-3 py-1.5 font-medium hover:no-underline {page.view.startsWith('document') ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}"
-        >
-          Documents
-        </a>
+        {#each [['/documents', 'Documents', page.view.startsWith('document')], ['/crawls', 'Crawls', page.view === 'crawls']] as [href, label, current] (href)}
+          <a
+            {href}
+            aria-current={current ? 'page' : undefined}
+            class="rounded-md px-3 py-1.5 font-medium hover:no-underline {current ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}"
+          >
+            {label}
+          </a>
+        {/each}
       </nav>
       <span class="ml-auto hidden text-sm text-slate-500 sm:block dark:text-slate-400">Portland City Council</span>
     </div>
@@ -42,6 +48,8 @@
       {#key page.number}
         <Document number={page.number} />
       {/key}
+    {:else if page.view === 'crawls'}
+      <Crawls />
     {:else}
       <NotFound />
     {/if}

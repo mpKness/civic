@@ -80,7 +80,13 @@ civic serve                                                             # Go (af
 Then open http://localhost:8080. The Documents page lists everything in the
 database with search and filters; click a document for its full history,
 roll calls, amendments, files and testimony summary. Names of private
-individuals in testimony are withheld, as in `civic show`. Press Ctrl-C to stop.
+individuals in testimony are withheld, as in `civic show`.
+
+The Crawls page starts a crawl (same options as `civic crawl`), shows its
+progress live, and can stop it. One crawl runs at a time, it keeps going if
+you close the page, and the history lists every crawl, including ones run
+from the command line. Press Ctrl-C to stop the server; a running crawl is
+stopped and recorded as cancelled.
 
 ### 6. Reset
 
@@ -127,6 +133,16 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `GET /api/documents?q=&status=&type=&since=&until=&limit=&offset=`: list, most recent activity first
 - `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files and testimony (names filtered by the privacy policy)
 - `GET /api/facets`: statuses and document types present, for filters
+- `GET /api/config`: `{"readOnly": bool}`
+- `GET /api/crawls`: the running crawl, if any, and recent history
+- `POST /api/crawls` with `{"since":"2026-11-01","until":"","limit":0,"testimony":true,"files":false,"refresh":false}`: start a crawl (409 if one is running)
+- `GET /api/crawls/{id}`: one crawl; `POST /api/crawls/{id}/cancel`: stop it
+- `GET /api/crawls/{id}/events`: live progress as server-sent events (`page` events, then `done`)
+
+Requests that change things must send the header `X-Civic: 1`, must be
+same-origin, and must be addressed to localhost, a loopback address, or a
+host named with `--allow-host`. That stops other web pages open in your
+browser from starting crawls on a server running on your machine.
 
 ## Container
 
@@ -143,9 +159,13 @@ docker run --rm -v civic-data:/data -e CIVIC_USER_AGENT="civic/0.1 (+https://you
 Or with Compose: `docker compose run --rm civic crawl --since 2026-01-01`, and
 `docker compose up web` for the UI on http://localhost:8080.
 
-`civic serve` is read-only for now and has no login. The image sets
-`CIVIC_ADDR=:8080`; publish the port only on localhost (as above) until
-authentication is added.
+`civic serve` has no login yet, and anyone who can reach it can start crawls.
+The image sets `CIVIC_ADDR=:8080`; publish the port only on localhost (as
+above) until authentication is added. To expose a view-only copy, run
+`civic serve --read-only` (or set `CIVIC_READ_ONLY=1`), which turns off the
+crawl controls. If you put the UI behind your own authenticating proxy under
+another host name, list it with `--allow-host civic.example.org`
+(or `CIVIC_ALLOW_HOSTS`).
 
 `crawl` is a batch job: run it on a schedule (a cron job, Kubernetes CronJob,
 Cloud Run job, ECS scheduled task) against the same persistent volume. SQLite
@@ -159,7 +179,7 @@ civic fetch https://www.portland.gov/council/documents/ordinance/title-17-bulk-f
 civic show 2026-312          # or by ordinance number: civic show 192251
 civic crawl --since 2026-01-01
 civic reparse                # re-run parsers over stored pages, no network
-civic serve                  # web UI on http://127.0.0.1:8080 (--addr :8080 to listen on all interfaces)
+civic serve                  # web UI on http://127.0.0.1:8080 (--addr :8080 to listen on all interfaces, --read-only to turn off crawl controls)
 ```
 
 Everything goes in `./data` (override with `--data` or `CIVIC_DATA`):
