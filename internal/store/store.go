@@ -1,5 +1,5 @@
 // Package store persists the civic model in SQLite using the pure-Go
-// modernc.org/sqlite driver (no cgo, so it cross-compiles to arm64).
+// modernc.org/sqlite driver (no cgo, so the binary is fully static).
 package store
 
 import (

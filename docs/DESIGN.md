@@ -133,7 +133,7 @@ This shape also covers the later sources: Legistar and the Oregon Legislature OD
 
 ## 5. Dependencies
 
-- `modernc.org/sqlite`: pure-Go SQLite, no cgo, cross-compiles to arm64 for the Pi.
+- `modernc.org/sqlite`: pure-Go SQLite, no cgo, so the binary is static and the container image can be distroless.
 - `github.com/PuerkitoBio/goquery`: jQuery-style selectors over `golang.org/x/net/html`. The standard way to scrape HTML in Go.
 - `github.com/temoto/robotstxt`: small, widely used robots.txt parser. (Alternative: I write a ~100-line one; I'd rather not get this subtly wrong.)
 
@@ -168,3 +168,4 @@ Global flags: `--db data/civic.db`, `--data data/`.
 - **Testimony.** The web listing has a single "Name" field, so people and organizations can't be told apart from the source. Names are stored as given with `submitter_kind` unknown, which `privacy.Default` treats as private. Classifying organizations is a curation step for later. Comments are stored as shown in the listing (cut off after a few lines); the full-entry page is recorded as a link, not fetched. Many documents publish testimony only as one large PDF, listed under Files.
 - **Committees.** Bodies come from the history rows. Names containing "Committee" are stored as committees under City Council, and vote names in committees resolve through the council roster.
 - **Dependencies.** `modernc.org/sqlite` v1.46.1 and `goquery` v1.11.0 are pinned to the newest releases that still support Go 1.24; later releases need Go 1.25 or 1.26.
+- **Deployment (changed 2026-12-04).** The target is a cloud container, not a Raspberry Pi. The Dockerfile builds a static binary onto `distroless/static:nonroot`; state lives in the `/data` volume. Crawls run as scheduled one-off jobs against that volume. If several instances ever need to share data, the store would move to a server database; the `store` package is the only code that would change.

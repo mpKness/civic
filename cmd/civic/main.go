@@ -74,6 +74,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		global.Usage()
 		return errors.New("missing command")
 	}
+	switch global.Arg(0) {
+	case "help", "-h", "--help":
+		global.Usage()
+		return nil
+	case "fetch", "crawl", "show", "reparse":
+	default:
+		global.Usage()
+		return fmt.Errorf("unknown command %q", global.Arg(0))
+	}
 	if *interval < time.Second {
 		return errors.New("--interval must be at least 1s")
 	}
@@ -92,7 +101,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	st, err := store.Open(*dbPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("open database %s (is the data directory writable?): %w", *dbPath, err)
 	}
 	defer st.Close()
 	raw, err := rawstore.New(filepath.Join(*dataDir, "raw"))
@@ -113,11 +122,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.show(ctx, rest)
 	case "reparse":
 		return a.reparse(ctx, rest)
-	case "help", "-h", "--help":
-		global.Usage()
-		return nil
 	}
-	global.Usage()
 	return fmt.Errorf("unknown command %q", cmd)
 }
 

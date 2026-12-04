@@ -13,10 +13,27 @@ Requires Go 1.24 or newer. No cgo: SQLite is the pure-Go `modernc.org/sqlite`.
 
 ```sh
 go build -o civic ./cmd/civic
-# Raspberry Pi 5 (arm64), single static binary:
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o civic-arm64 ./cmd/civic
 go test ./...
 ```
+
+## Container
+
+The image is a static binary on distroless (about 22 MB), runs as a non-root
+user, and keeps its database and raw pages in the `/data` volume.
+
+```sh
+docker build -t civic .
+docker run --rm -v civic-data:/data civic fetch https://www.portland.gov/council/documents/ordinance/title-17-bulk-fuel-terminal-capacity-reduction-regulations
+docker run --rm -v civic-data:/data civic show 2026-312
+docker run --rm -v civic-data:/data -e CIVIC_USER_AGENT="civic/0.1 (+https://your-contact-url)" civic crawl --since 2026-01-01
+```
+
+Or with Compose: `docker compose run --rm civic crawl --since 2026-01-01`.
+
+`crawl` is a batch job: run it on a schedule (a cron job, Kubernetes CronJob,
+Cloud Run job, ECS scheduled task) against the same persistent volume. SQLite
+needs a real filesystem with working locks, so use a block volume or local
+disk, not a network file share such as NFS or SMB.
 
 ## Use
 
