@@ -365,6 +365,7 @@ type Testimony struct {
 	SubmittedAt    time.Time
 	Channel        string // written, oral, list
 	ExternalID     string
+	ClassifiedBy   string // how SubmitterKind was decided: source, rule or override
 	SourceRecordID ID
 }
 

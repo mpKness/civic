@@ -134,18 +134,44 @@
               </div>
             {/each}
           </div>
-          <details class="mt-4">
-            <summary class="cursor-pointer text-sm font-medium text-sky-700 dark:text-sky-400">Show submitters</summary>
-            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Names of private individuals are withheld. Organizations and officials are shown.</p>
-            <ul class="mt-2 max-h-96 divide-y divide-slate-100 overflow-auto text-sm dark:divide-slate-800">
-              {#each doc.testimony.items as t, i (i)}
-                <li class="flex justify-between gap-3 py-1.5">
-                  <span class={t.withheld ? 'text-slate-500 italic' : ''}>{t.name}</span>
-                  <span class="text-slate-600 dark:text-slate-400">{t.position}</span>
-                </li>
-              {/each}
-            </ul>
-          </details>
+          <div class="mt-5 space-y-5">
+            {#if doc.testimony.organizations.length}
+              <div>
+                <h3 class="label">Organizations and officials</h3>
+                <ul class="mt-1.5 max-h-80 divide-y divide-slate-100 overflow-auto text-sm dark:divide-slate-800">
+                  {#each doc.testimony.organizations as t, i (i)}
+                    <li class="flex justify-between gap-3 py-1.5">
+                      <span>{t.name}{#if t.count > 1}<span class="ml-1.5 text-xs text-slate-500">×{t.count}</span>{/if}</span>
+                      <span class="shrink-0 text-slate-600 dark:text-slate-400">{t.position}</span>
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+            {#if doc.testimony.affiliated.length}
+              <div>
+                <h3 class="label">Individuals who named a group</h3>
+                <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Only the group is shown. The person's name is withheld.</p>
+                <ul class="mt-1.5 max-h-80 divide-y divide-slate-100 overflow-auto text-sm dark:divide-slate-800">
+                  {#each doc.testimony.affiliated as t, i (i)}
+                    <li class="flex justify-between gap-3 py-1.5">
+                      <span>{t.name}<span class="ml-1.5 text-xs text-slate-500 italic">{t.count > 1 ? `${t.count} individuals` : 'individual'}</span></span>
+                      <span class="shrink-0 text-slate-600 dark:text-slate-400">{t.position}</span>
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+            {#if doc.testimony.private.total}
+              <div>
+                <h3 class="label">Other individuals</h3>
+                <p class="mt-1 text-sm">
+                  {doc.testimony.private.total} {doc.testimony.private.total === 1 ? 'person' : 'people'}<span class="text-slate-600 dark:text-slate-400">: {doc.testimony.private.counts.map((c) => `${c.position} ${c.count}`).join(' · ')}</span>
+                </p>
+              </div>
+            {/if}
+            <p class="text-xs text-slate-500 dark:text-slate-400">Names of private individuals are not shown. Organizations and officials are.</p>
+          </div>
         {/if}
       </section>
     </div>

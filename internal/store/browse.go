@@ -140,3 +140,34 @@ func (s *Store) PersonNames(ctx context.Context) (map[model.ID]string, error) {
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
+
+// SubmitterName is one distinct testimony submitter name and how it was
+// classified.
+type SubmitterName struct {
+	Name         string
+	Kind         model.SubmitterKind
+	Organization string
+	ClassifiedBy string
+	Count        int
+}
+
+// SubmitterNames lists distinct testimony submitter names, most frequent first.
+func (s *Store) SubmitterNames(ctx context.Context, kind, by string) ([]SubmitterName, error) {
+	var out []SubmitterName
+	err := s.each(ctx, `
+		SELECT submitter_name, submitter_kind, organization, classified_by, count(*)
+		FROM testimony
+		WHERE (? = '' OR submitter_kind = ?) AND (? = '' OR classified_by = ?)
+		GROUP BY submitter_name, submitter_kind, organization, classified_by
+		ORDER BY count(*) DESC, submitter_name`, []any{kind, kind, by, by}, func(r *sql.Rows) error {
+		var n SubmitterName
+		var k string
+		if err := r.Scan(&n.Name, &k, &n.Organization, &n.ClassifiedBy, &n.Count); err != nil {
+			return err
+		}
+		n.Kind = model.SubmitterKind(k)
+		out = append(out, n)
+		return nil
+	})
+	return out, err
+}

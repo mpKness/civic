@@ -1,0 +1,6 @@
+[
+  {"sha256": "d514fc3bd925fe178b663911bb8045015a60be459358367882fa68ec97423b6b", "kind": "individual", "organization": "City Observatory", "note": "a person and a think tank; the rules can't tell the think tank from a second person's name"},
+  {"sha256": "54b5317ac2fc413611786b4540b809ad6aa5e69584a8037609c367081e0baf58", "kind": "individual", "note": "the group named is a neighborhood, not an organization"},
+  {"name": "Meldel LLC", "kind": "organization", "note": "a business; shown like any other organization"},
+  {"sha256": "758fd538176870ac21fa325d3d1d526053bf79980def2920bab84f6b492b9563", "kind": "individual", "organization": "Holy Moly Salon", "note": "a person's name followed by their business, with no separator"}
+]
