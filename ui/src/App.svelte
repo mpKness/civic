@@ -8,6 +8,9 @@
   import Meeting from './routes/Meeting.svelte';
   import Councilors from './routes/Councilors.svelte';
   import Councilor from './routes/Councilor.svelte';
+  import Issues from './routes/Issues.svelte';
+  import Issue from './routes/Issue.svelte';
+  import Review from './routes/Review.svelte';
   import './lib/config.svelte.js';
   import CoverageBar from './lib/CoverageBar.svelte';
   import { refreshCoverage } from './lib/coverage.svelte.js';
@@ -26,6 +29,10 @@
     if (p === '/meetings') return { view: 'meetings' };
     const mt = p.match(/^\/meetings\/(\d{4}-\d{2}-\d{2})\/([^/]+)$/);
     if (mt) return { view: 'meeting', date: mt[1], body: decodeURIComponent(mt[2]) };
+    if (p === '/issues') return { view: 'issues' };
+    const is = p.match(/^\/issues\/([^/]+)$/);
+    if (is) return { view: 'issue', slug: decodeURIComponent(is[1]) };
+    if (p === '/review') return { view: 'review' };
     if (p === '/councilors') return { view: 'councilors' };
     const c = p.match(/^\/councilors\/([^/]+)$/);
     if (c) return { view: 'councilor', slug: decodeURIComponent(c[1]) };
@@ -44,7 +51,7 @@
         <span class="hidden sm:inline">civic</span>
       </a>
       <nav class="-mr-4 flex min-w-0 gap-0.5 overflow-x-auto pr-4 text-sm sm:mr-0 sm:gap-1 sm:pr-0">
-        {#each [['/documents', 'Documents', page.view.startsWith('document')], ['/meetings', 'Meetings', page.view.startsWith('meeting')], ['/councilors', 'Councilors', page.view.startsWith('councilor')], ['/crawls', 'Crawls', page.view === 'crawls']] as [href, label, current] (href)}
+        {#each [['/documents', 'Documents', page.view.startsWith('document')], ['/issues', 'Issues', page.view.startsWith('issue')], ['/meetings', 'Meetings', page.view.startsWith('meeting')], ['/councilors', 'Councilors', page.view.startsWith('councilor')], ['/review', 'Review', page.view === 'review'], ['/crawls', 'Crawls', page.view === 'crawls']] as [href, label, current] (href)}
           <a
             {href}
             aria-current={current ? 'page' : undefined}
@@ -71,6 +78,16 @@
     {:else if page.view === 'meeting'}
       {#key page.date + page.body}
         <Meeting date={page.date} body={page.body} />
+      {/key}
+    {:else if page.view === 'issues'}
+      <Issues />
+    {:else if page.view === 'issue'}
+      {#key page.slug}
+        <Issue slug={page.slug} />
+      {/key}
+    {:else if page.view === 'review'}
+      {#key route.query.toString()}
+        <Review />
       {/key}
     {:else if page.view === 'councilors'}
       <Councilors />

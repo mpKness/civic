@@ -54,11 +54,30 @@ type documentJSON struct {
 	EffectiveDate   string           `json:"effectiveDate,omitempty"`
 	SourceURL       string           `json:"sourceUrl,omitempty"`
 	FetchedAt       string           `json:"fetchedAt,omitempty"`
-	Issues          []string         `json:"issues"`
+	Issues          []issueRefJSON   `json:"issues"` // approved issues it belongs to
 	Events          []eventJSON      `json:"events"`
 	Amendments      []amendmentJSON  `json:"amendments"`
 	Files           []fileJSON       `json:"files"`
 	Testimony       testimonyJSON    `json:"testimony"`
+	Links           []linkJSON       `json:"links"`      // approved and suggested, both directions
+	References      []referenceJSON  `json:"references"` // what the text cites, matched or not
+}
+
+type issueRefJSON struct {
+	Slug  string `json:"slug"`
+	Title string `json:"title"`
+}
+
+type referenceJSON struct {
+	Kind    string `json:"kind"` // ordinance, resolution, document, code
+	Value   string `json:"value"`
+	Context string `json:"context"`
+	// Target: the stored document's number, or the listed one's source URL;
+	// neither for unmatched references and code chapters.
+	Target    string `json:"target,omitempty"`
+	ListedURL string `json:"listedUrl,omitempty"`
+	Status    string `json:"status"` // stored, listed, unmatched, code
+	CitedBy   int    `json:"citedBy"`
 }
 
 type identifierJSON struct {
@@ -243,8 +262,32 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	if issues, err := s.store.IssuesForDocument(ctx, g.Document.ID); err == nil {
 		for _, i := range issues {
-			out.Issues = append(out.Issues, i.Title)
+			out.Issues = append(out.Issues, issueRefJSON{Slug: i.Slug, Title: i.Title})
 		}
+	}
+	if out.Links, err = s.documentLinks(r, g.Document.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	refs, err := s.store.ResolveReferences(ctx, g.Document.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out.References = []referenceJSON{}
+	for _, x := range refs {
+		rj := referenceJSON{Kind: x.Kind, Value: x.Value, Context: x.Context, CitedBy: x.CitedBy}
+		switch {
+		case x.Kind == "code":
+			rj.Status = "code"
+		case x.Target != 0:
+			rj.Status, rj.Target = "stored", x.TargetExternalID
+		case x.Listed != nil:
+			rj.Status, rj.ListedURL = "listed", httpURL(x.Listed.URL)
+		default:
+			rj.Status = "unmatched"
+		}
+		out.References = append(out.References, rj)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -257,7 +300,7 @@ func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string,
 		IntroducedBy: d.IntroducedByText, Department: d.Department,
 		FinalActionDate: d.FinalActionDate.String(), EffectiveDate: d.EffectiveDate.String(),
 		SourceURL:   httpURL(d.CanonicalURL),
-		Identifiers: []identifierJSON{}, Issues: []string{}, Events: []eventJSON{},
+		Identifiers: []identifierJSON{}, Issues: []issueRefJSON{}, Events: []eventJSON{},
 		Amendments: []amendmentJSON{}, Files: []fileJSON{},
 	}
 	for _, x := range g.Identifiers {

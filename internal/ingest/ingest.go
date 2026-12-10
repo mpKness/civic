@@ -54,6 +54,7 @@ type Outcome struct {
 	Kind       source.PageKind
 	Documents  []model.ID
 	Testimony  int
+	Catalog    int // listing rows recorded
 	Links      []source.Link
 	Unresolved []string // names that matched no person
 	FromCache  bool
@@ -122,6 +123,16 @@ func (in *Ingester) save(ctx context.Context, a source.Adapter, st *adapterState
 		}
 		out.Documents = append(out.Documents, g.Document.ID)
 		in.Log.Info("saved document", "id", g.Document.ExternalID, "events", len(g.Events), "unresolved", len(unresolved))
+	}
+	if len(res.Catalog) > 0 {
+		for i := range res.Catalog {
+			res.Catalog[i].AdapterID = a.Info().ID
+			res.Catalog[i].SourceRecordID = out.Record.ID
+		}
+		if err := in.Store.UpsertCatalog(ctx, res.Catalog); err != nil {
+			return fmt.Errorf("save catalog: %w", err)
+		}
+		out.Catalog += len(res.Catalog)
 	}
 	for _, b := range res.Testimony {
 		docID, err := model.ID(0), store.ErrNotFound

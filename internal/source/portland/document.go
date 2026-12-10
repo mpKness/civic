@@ -103,6 +103,12 @@ func ParseDocument(rec model.SourceRecord, body []byte) (*model.DocumentGraph, [
 		d.FinalActionDate = g.Events[len(g.Events)-1].Event.OccurredOn
 	}
 
+	self := map[string]bool{d.ExternalID: true}
+	for _, x := range g.Identifiers {
+		self[x.Value] = true
+	}
+	g.References = extractReferences(article, self, rec.ID)
+
 	links = append(links, source.Link{URL: strings.TrimSuffix(d.CanonicalURL, "/") + "/testimony", Kind: source.KindTestimony, Follow: true, Note: docNumber})
 	return g, links, nil
 }

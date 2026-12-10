@@ -187,11 +187,11 @@ func (s *Store) LinkIssueDocument(ctx context.Context, l model.IssueDocument) er
 	return err
 }
 
-// IssuesForDocument lists the issues a document belongs to.
+// IssuesForDocument lists the approved issues a document belongs to.
 func (s *Store) IssuesForDocument(ctx context.Context, docID model.ID) ([]model.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT i.id, i.slug, i.title, i.summary FROM issue i JOIN issue_document d ON d.issue_id = i.id
-		WHERE d.document_id = ? ORDER BY i.title`, docID)
+		WHERE d.document_id = ? AND i.status = 'approved' AND d.status = 'approved' ORDER BY i.title`, docID)
 	if err != nil {
 		return nil, err
 	}

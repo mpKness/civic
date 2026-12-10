@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
@@ -28,6 +29,7 @@ func (*Adapter) Seeds(q source.DiscoverQuery) ([]string, error) {
 // IndexEntry is one row of a documents listing.
 type IndexEntry struct {
 	URL            string
+	Heading        string // link text: the number of a passed ordinance or resolution, else the short title
 	Title          string
 	DocType        string
 	DocumentNumber string
@@ -50,6 +52,7 @@ func ParseIndexEntries(body []byte, pageURL string) ([]IndexEntry, string, error
 		}
 		e := IndexEntry{
 			URL:            Absolute(href),
+			Heading:        text(a),
 			Title:          firstNonEmpty(text(m.Find(".morsel__text strong").First()), text(a)),
 			DocType:        docType(visibleText(m.Find(".badge").First()), Absolute(href)),
 			DocumentNumber: text(m.Find(".field--name-field-document-number .field__item").First()),
@@ -95,6 +98,7 @@ func ParseIndex(rec model.SourceRecord, body []byte, q source.DiscoverQuery) (*s
 	res := &source.Result{}
 	var oldest model.Date
 	for _, e := range entries {
+		res.Catalog = append(res.Catalog, catalogEntry(e, rec.ID))
 		if e.Date.IsZero() {
 			// Unscheduled items have no date yet; they are current, so include them.
 			res.Links = append(res.Links, source.Link{URL: e.URL, Kind: source.KindDocument, Follow: true, Note: e.DocumentNumber})
@@ -125,4 +129,25 @@ func ParseIndex(rec model.SourceRecord, body []byte, q source.DiscoverQuery) (*s
 func isPast(pageURL string) bool {
 	u, err := url.Parse(pageURL)
 	return err == nil && strings.TrimSuffix(u.Path, "/") == "/council/documents/past"
+}
+
+var finalNumber = regexp.MustCompile(`^\d{5,7}$`)
+
+// catalogEntry converts a listing row. A passed ordinance or adopted
+// resolution is headed by its number, as on its own page.
+func catalogEntry(e IndexEntry, recID model.ID) model.CatalogEntry {
+	c := model.CatalogEntry{
+		AdapterID:      AdapterID,
+		URL:            e.URL,
+		ExternalID:     e.DocumentNumber,
+		DocType:        e.DocType,
+		Title:          e.Title,
+		Disposition:    e.Disposition,
+		ListedDate:     e.Date,
+		SourceRecordID: recID,
+	}
+	if finalNumber.MatchString(e.Heading) && e.Heading != e.DocumentNumber {
+		c.Number = e.Heading
+	}
+	return c
 }

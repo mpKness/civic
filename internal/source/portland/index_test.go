@@ -92,3 +92,27 @@ func TestIndexWindow(t *testing.T) {
 		t.Errorf("until Nov 18: follow %d, next %v", f, n)
 	}
 }
+
+func TestIndexCatalog(t *testing.T) {
+	rec := model.SourceRecord{ID: 7, URL: PastIndexURL}
+	res, err := ParseIndex(rec, readFixture(t, "documents-past-page0.html"), source.DiscoverQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Catalog) != 25 {
+		t.Fatalf("catalog = %d rows, want 25", len(res.Catalog))
+	}
+	c := res.Catalog[0]
+	if c.ExternalID != "2026-401" || c.Number != "192259" || c.DocType != "ordinance" || c.Disposition != "Passed" ||
+		c.ListedDate.String() != "2026-12-02" || c.SourceRecordID != 7 || c.AdapterID != AdapterID || c.Title == "" || c.Title == "192259" {
+		t.Errorf("first = %+v", c)
+	}
+	// A document without a final number keeps Number empty.
+	up, err := ParseIndex(model.SourceRecord{URL: UpcomingIndexURL}, readFixture(t, "documents-upcoming.html"), source.DiscoverQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := up.Catalog[0]; n.ExternalID != "2026-398" || n.Number != "" {
+		t.Errorf("upcoming first = %+v", n)
+	}
+}
