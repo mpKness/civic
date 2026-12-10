@@ -73,13 +73,15 @@ it listed; its testimony summary appears at the bottom.
 ### 4b. Build the document catalog (once)
 
 ```sh
-civic catalog              # every page of the council listings, about 6 minutes
+civic catalog              # every page of the council listings, about 15 minutes
 civic catalog 192171       # look up an ordinance, resolution or document number
 ```
 
 `catalog` walks every page of portland.gov's document listings (back to 2021)
 and records each listed document's number, title, URL and date, without
-fetching its page (a few hundred KB in all). References between documents can
+fetching its page. The catalog itself is about 1 MB in the database; the
+listing pages are cached in the raw store like every fetched page (about
+32 MB for all 171). References between documents can
 then resolve to documents that haven't been crawled yet. Run it once; regular
 crawls keep the newest entries current.
 
