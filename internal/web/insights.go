@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/mpKness/civic/internal/model"
 	"github.com/mpKness/civic/internal/store"
@@ -29,6 +30,7 @@ type insightsJSON struct {
 type insightMemberJSON struct {
 	Name      string `json:"name"`
 	Slug      string `json:"slug"`
+	Short     string `json:"short"` // family name, from the sort name, for tight spaces
 	Role      string `json:"role,omitempty"`
 	District  string `json:"district,omitempty"`
 	RollCalls int    `json:"rollCalls"`
@@ -51,7 +53,10 @@ type sponsorshipJSON struct {
 	Amended int `json:"amended"` // amended by the council, whatever the outcome
 	Failed  int `json:"failed"`
 	Pending int `json:"pending"` // not finally acted on, or status unknown
-	Other   int `json:"other"`   // withdrawn, placed on file, referred
+	// OnFile counts items placed on file, the usual end for presentations
+	// and reports, which aren't voted on.
+	OnFile int `json:"onFile"`
+	Other  int `json:"other"` // withdrawn, referred
 }
 
 func (sp *sponsorshipJSON) add(d store.IntroducedDocument, lead bool) {
@@ -70,6 +75,8 @@ func (sp *sponsorshipJSON) add(d store.IntroducedDocument, lead bool) {
 		sp.Failed++
 	case model.StatusPending, model.StatusUnknown:
 		sp.Pending++
+	case model.StatusPlacedFile:
+		sp.OnFile++
 	default:
 		sp.Other++
 	}
@@ -127,7 +134,10 @@ func buildInsights(members []store.Member, votes []store.RollCallVote, docs []st
 	out := insightsJSON{Members: []insightMemberJSON{}, UnmatchedSponsors: []string{}}
 	for i, m := range members {
 		idx[m.Person.ID] = i
-		im := insightMemberJSON{Name: m.Person.DisplayName, Slug: m.Slug}
+		im := insightMemberJSON{Name: m.Person.DisplayName, Slug: m.Slug, Short: m.Person.DisplayName}
+		if family, _, ok := strings.Cut(m.Person.SortName, ","); ok {
+			im.Short = strings.TrimSpace(family)
+		}
 		if len(m.Memberships) > 0 {
 			im.Role, im.District = m.Memberships[0].Role, m.Memberships[0].District
 		}

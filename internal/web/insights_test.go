@@ -18,7 +18,9 @@ func TestBuildInsights(t *testing.T) {
 	if members[0].Person.ID != 1 || members[1].Person.ID != 3 || members[3].Person.ID != 9 {
 		t.Fatalf("order = %v", members)
 	}
-	v := func(rc, p model.ID, val model.VoteValue) store.RollCallVote { return store.RollCallVote{RollCallID: rc, PersonID: p, Value: val} }
+	v := func(rc, p model.ID, val model.VoteValue) store.RollCallVote {
+		return store.RollCallVote{RollCallID: rc, PersonID: p, Value: val}
+	}
 	votes := []store.RollCallVote{
 		// 1: unanimous yes, Cy absent
 		v(1, 1, model.VoteYes), v(1, 2, model.VoteYes), v(1, 3, model.VoteAbsent),
@@ -31,6 +33,7 @@ func TestBuildInsights(t *testing.T) {
 		{Number: "1", Status: model.StatusPassed, AmendedByBody: true, IntroducedBy: "Councilor Al One; Councilor Bo Two"},
 		{Number: "2", Status: model.StatusFailed, IntroducedBy: "Auditor Ann Ledger; Councilor Bo Two"},
 		{Number: "3", Status: model.StatusWithdrawn, IntroducedBy: "Councilor Bo Two"},
+		{Number: "4", Status: model.StatusPlacedFile, IntroducedBy: "Councilor Al One"},
 	}
 	got := buildInsights(members, votes, docs)
 	if got.RollCalls != 3 || got.SplitRollCalls != 2 {
@@ -57,7 +60,7 @@ func TestBuildInsights(t *testing.T) {
 	if a := got.Alignment.Split[0][1]; a != [2]int{1, 1} {
 		t.Errorf("split al-cy = %v", a)
 	}
-	if sp := al.Sponsorship; sp != (sponsorshipJSON{Lead: 1, Passed: 1, Amended: 1}) {
+	if sp := al.Sponsorship; sp != (sponsorshipJSON{Lead: 2, Passed: 1, Amended: 1, OnFile: 1}) {
 		t.Errorf("al sponsorship = %+v", sp)
 	}
 	// Bo is second on doc 2: the Auditor is named first.
