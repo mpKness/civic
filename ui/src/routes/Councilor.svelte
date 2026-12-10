@@ -3,6 +3,7 @@
   import { getJSON } from '../lib/api.js';
   import { route, navigate } from '../lib/router.svelte.js';
   import { formatDate, human } from '../lib/format.js';
+  import { coverage, summary, joinRanges } from '../lib/coverage.svelte.js';
 
   let { slug } = $props();
 
@@ -108,7 +109,13 @@
     </label>
   </div>
 
-  <section class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6" aria-busy={loading}>
+  {#if summary(coverage.data)}
+    <p class="mt-4 text-xs text-slate-500 dark:text-slate-400">
+      These counts cover only what's in the database. {summary(coverage.data)}{coverage.data.gaps.length ? `, except ${joinRanges(coverage.data.gaps)}` : ''}.
+    </p>
+  {/if}
+
+  <section class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6" aria-busy={loading}>
     <div class="card p-4">
       <p class="label">Roll calls</p>
       <p class="mt-1 text-2xl font-semibold tabular-nums">{c.stats.rollCalls}</p>

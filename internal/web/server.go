@@ -80,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/documents", s.listDocuments)
 	mux.HandleFunc("GET /api/documents/{number}", s.getDocument)
 	mux.HandleFunc("GET /api/facets", s.facets)
+	mux.HandleFunc("GET /api/coverage", s.coverage)
 	mux.HandleFunc("GET /api/councilors", s.listCouncilors)
 	mux.HandleFunc("GET /api/councilors/{slug}", s.getCouncilor)
 	mux.HandleFunc("GET /api/meetings", s.listMeetings)
