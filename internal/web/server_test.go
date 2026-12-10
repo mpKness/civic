@@ -297,3 +297,15 @@ func TestAgendaURL(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageEndpoint(t *testing.T) {
+	var c coverageJSON
+	w := get(t, New(testStore(t), Options{UI: testUI}).Handler(), "GET", "/api/coverage")
+	if err := json.Unmarshal(w.Body.Bytes(), &c); err != nil {
+		t.Fatal(err)
+	}
+	// No crawl recorded: only what the documents span.
+	if len(c.Complete) != 0 || c.Activity == nil || c.Activity.From != "2026-11-12" || c.Documents != 1 || c.LastFetched == "" {
+		t.Errorf("coverage = %+v", c)
+	}
+}
