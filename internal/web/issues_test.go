@@ -51,7 +51,7 @@ func TestIssuesAPI(t *testing.T) {
 	}
 
 	// The document page lists the issue; the issue page by slug.
-	if body := get(t, h, "GET", "/api/documents/2026-1").Body.String(); !strings.Contains(body, `"issues":["Thing policy, 2026"]`) {
+	if body := get(t, h, "GET", "/api/documents/2026-1").Body.String(); !strings.Contains(body, `"issues":[{"slug":"thing-policy","title":"Thing policy, 2026"}]`) {
 		t.Errorf("document issues: %s", body)
 	}
 	if w := get(t, h, "GET", "/api/issues/thing-policy"); w.Code != 200 {

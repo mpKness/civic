@@ -134,6 +134,11 @@ database with search and filters; click a document for its full history,
 roll calls, amendments, files and testimony summary. Names of private
 individuals in testimony are withheld, as in `civic show`.
 
+The Review page lists suggested issues and links: rename and approve an
+issue, or pick a link's type and approve it. Approved issues get a page
+under Issues with a timeline of every document's history, and each
+document page shows its related documents and what its text cites.
+
 The Crawls page starts a crawl (same options as `civic crawl`), shows its
 progress live, and can stop it. One crawl runs at a time, it keeps going if
 you close the page, and the history lists every crawl, including ones run

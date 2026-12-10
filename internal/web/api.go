@@ -54,13 +54,18 @@ type documentJSON struct {
 	EffectiveDate   string           `json:"effectiveDate,omitempty"`
 	SourceURL       string           `json:"sourceUrl,omitempty"`
 	FetchedAt       string           `json:"fetchedAt,omitempty"`
-	Issues          []string         `json:"issues"`
+	Issues          []issueRefJSON   `json:"issues"` // approved issues it belongs to
 	Events          []eventJSON      `json:"events"`
 	Amendments      []amendmentJSON  `json:"amendments"`
 	Files           []fileJSON       `json:"files"`
 	Testimony       testimonyJSON    `json:"testimony"`
 	Links           []linkJSON       `json:"links"`      // approved and suggested, both directions
 	References      []referenceJSON  `json:"references"` // what the text cites, matched or not
+}
+
+type issueRefJSON struct {
+	Slug  string `json:"slug"`
+	Title string `json:"title"`
 }
 
 type referenceJSON struct {
@@ -257,7 +262,7 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	if issues, err := s.store.IssuesForDocument(ctx, g.Document.ID); err == nil {
 		for _, i := range issues {
-			out.Issues = append(out.Issues, i.Title)
+			out.Issues = append(out.Issues, issueRefJSON{Slug: i.Slug, Title: i.Title})
 		}
 	}
 	if out.Links, err = s.documentLinks(r, g.Document.ID); err != nil {
@@ -295,7 +300,7 @@ func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string,
 		IntroducedBy: d.IntroducedByText, Department: d.Department,
 		FinalActionDate: d.FinalActionDate.String(), EffectiveDate: d.EffectiveDate.String(),
 		SourceURL:   httpURL(d.CanonicalURL),
-		Identifiers: []identifierJSON{}, Issues: []string{}, Events: []eventJSON{},
+		Identifiers: []identifierJSON{}, Issues: []issueRefJSON{}, Events: []eventJSON{},
 		Amendments: []amendmentJSON{}, Files: []fileJSON{},
 	}
 	for _, x := range g.Identifiers {

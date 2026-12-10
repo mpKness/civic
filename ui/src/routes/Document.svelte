@@ -3,6 +3,7 @@
   import { formatDate, human } from '../lib/format.js';
   import StatusBadge from '../lib/StatusBadge.svelte';
   import EventDetail from '../lib/EventDetail.svelte';
+  import LinkReview from '../lib/LinkReview.svelte';
 
   let { number } = $props();
 
@@ -21,6 +22,17 @@
     failed: 'text-rose-700 dark:text-rose-400',
     withdrawn: 'text-amber-700 dark:text-amber-400',
   };
+
+  function linkChanged(id, updated) {
+    doc.links = updated && updated.status !== 'rejected' ? doc.links.map((l) => (l.id === id ? updated : l)) : doc.links.filter((l) => l.id !== id);
+  }
+
+  const refKind = { ordinance: 'Ordinance', resolution: 'Resolution', document: 'Document', code: 'City Code' };
+  let showAllRefs = $state(false);
+  // Boilerplate citations (on most documents) go last.
+  let refs = $derived(doc ? [...doc.references].sort((a, b) => (a.citedBy >= 10) - (b.citedBy >= 10)) : []);
+  let docRefs = $derived(refs.filter((r) => r.status !== 'code'));
+  let codeRefs = $derived(refs.filter((r) => r.status === 'code'));
 
   let maxCount = $derived(doc ? Math.max(1, ...doc.testimony.counts.map((c) => c.count)) : 1);
 </script>
@@ -89,6 +101,54 @@
           </ol>
         {/if}
       </section>
+
+      {#if doc.links.length}
+        <section class="card p-5">
+          <h2 class="text-base font-semibold">Related documents <span class="font-normal text-slate-500">({doc.links.length})</span></h2>
+          <ul class="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+            {#each doc.links as l (l.id)}
+              <li class="py-3 first:pt-0 last:pb-0">
+                {#if l.status === 'suggested'}<span class="mb-1 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">Suggested</span>{/if}
+                <LinkReview link={l} from={doc.number} onchange={(u) => linkChanged(l.id, u)} />
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
+      {#if doc.references.length}
+        <section class="card p-5">
+          <h2 class="text-base font-semibold">Cited in the text <span class="font-normal text-slate-500">({doc.references.length})</span></h2>
+          <ul class="mt-3 space-y-3 text-sm">
+            {#each showAllRefs ? docRefs : docRefs.slice(0, 6) as r (r.kind + r.value)}
+              <li>
+                <span class="font-medium">{refKind[r.kind] ?? r.kind} {r.value}</span>
+                {#if r.status === 'stored'}
+                  <a href={'/documents/' + encodeURIComponent(r.target)} class="ml-1 font-mono text-xs">{r.target}</a>
+                {:else if r.status === 'listed'}
+                  <a href={r.listedUrl} target="_blank" rel="noopener" class="ml-1 text-xs">on portland.gov ↗</a>
+                  <span class="text-xs text-slate-500">(not crawled)</span>
+                {:else}
+                  <span class="ml-1 text-xs text-slate-500" title="Older than portland.gov's council records, or not a council document">no match</span>
+                {/if}
+                {#if r.citedBy >= 10}<span class="ml-1 text-xs text-slate-500">· on {r.citedBy} documents</span>{/if}
+                <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{r.context}</p>
+              </li>
+            {/each}
+          </ul>
+          {#if docRefs.length > 6}
+            <button class="mt-3 text-sm font-medium text-sky-700 dark:text-sky-400" onclick={() => (showAllRefs = !showAllRefs)}>
+              {showAllRefs ? 'Show fewer' : `Show all ${docRefs.length}`}
+            </button>
+          {/if}
+          {#if codeRefs.length}
+            <p class="mt-4 text-xs text-slate-600 dark:text-slate-400">
+              <span class="label">City Code</span><br />
+              {codeRefs.map((r) => r.value.replace(/^\w/, (c) => c.toUpperCase())).join(' · ')}
+            </p>
+          {/if}
+        </section>
+      {/if}
 
       {#if doc.amendments.length}
         <section class="card p-5">
@@ -174,7 +234,14 @@
           {#if doc.department}<div><dt class="label">Department</dt><dd class="mt-0.5">{doc.department}</dd></div>{/if}
           {#if doc.finalActionDate}<div><dt class="label">Final action</dt><dd class="mt-0.5">{formatDate(doc.finalActionDate)}</dd></div>{/if}
           {#if doc.effectiveDate}<div><dt class="label">Effective</dt><dd class="mt-0.5">{formatDate(doc.effectiveDate)}</dd></div>{/if}
-          {#if doc.issues.length}<div><dt class="label">Issues</dt><dd class="mt-0.5">{doc.issues.join(', ')}</dd></div>{/if}
+          {#if doc.issues.length}
+            <div>
+              <dt class="label">Issues</dt>
+              <dd class="mt-0.5">
+                {#each doc.issues as i, n (i.slug)}{n ? ', ' : ''}<a href={'/issues/' + encodeURIComponent(i.slug)}>{i.title}</a>{/each}
+              </dd>
+            </div>
+          {/if}
         </dl>
         {#if doc.sourceUrl}
           <a class="mt-4 block text-sm font-medium" href={doc.sourceUrl} target="_blank" rel="noopener">View on portland.gov ↗</a>
