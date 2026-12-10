@@ -27,7 +27,8 @@ func (a *app) links(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(a.out, "suggestions: %d citations, %d related pairs (%d new, %d withdrawn)\n", res.Cites, res.Related, res.Added, res.Removed)
+			fmt.Fprintf(a.out, "link suggestions: %d citations, %d related pairs (%d new, %d withdrawn)\n", res.Cites, res.Related, res.Added, res.Removed)
+			fmt.Fprintf(a.out, "issue suggestions: %d new issues, %d additions to approved issues (%d new, %d withdrawn)\n", res.Issues, res.IssueMembers, res.IssuesAdded, res.IssuesRemoved)
 			return nil
 		case "approve", "reject":
 			return a.decideLink(ctx, args[0], args[1:])

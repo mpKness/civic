@@ -54,3 +54,42 @@ func TestCatalogUpsertAndLookup(t *testing.T) {
 		t.Errorf("summary = %+v", sum)
 	}
 }
+
+func TestApproveSuggestedIssue(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	f := setup(t, s)
+	g := sampleGraph(f)
+	must(t, s.SaveDocument(ctx, g))
+	other := sampleGraph(f)
+	other.Document.ExternalID, other.Document.ID = "2026-9", 0
+	other.Identifiers = []model.DocumentIdentifier{{Scheme: "document_number", Value: "2026-9"}}
+	must(t, s.SaveDocument(ctx, other))
+
+	_, _, err := s.SyncIssueSuggestions(ctx, []IssueSuggestion{{Title: "Thing", Documents: []model.ID{g.Document.ID, other.Document.ID}}}, nil)
+	must(t, err)
+	v, err := s.IssueBySlug(ctx, "thing")
+	must(t, err)
+	if v.Status != IssueSuggested || len(v.Members) != 2 || v.Members[0].Status != IssueSuggested {
+		t.Fatalf("suggested = %+v", v)
+	}
+	if got, _ := s.IssuesForDocument(ctx, g.Document.ID); len(got) != 0 {
+		t.Errorf("suggested issue shown on document: %+v", got)
+	}
+	must(t, s.DecideIssue(ctx, v.ID, IssueDecision{Title: "The thing program"}))
+	must(t, s.DecideIssue(ctx, v.ID, IssueDecision{Status: IssueApproved}))
+	v, err = s.IssueBySlug(ctx, "the-thing-program")
+	must(t, err)
+	if v.Status != IssueApproved || v.Members[0].Status != IssueApproved || v.Members[1].Status != IssueApproved {
+		t.Errorf("approved = %+v", v)
+	}
+	// An approved issue survives a run that no longer suggests it.
+	_, removed, err := s.SyncIssueSuggestions(ctx, nil, nil)
+	must(t, err)
+	if removed != 0 {
+		t.Errorf("approved issue removed")
+	}
+	if got, _ := s.IssuesForDocument(ctx, g.Document.ID); len(got) != 1 {
+		t.Errorf("issues for document = %+v", got)
+	}
+}

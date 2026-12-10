@@ -108,6 +108,20 @@ suggestion is never made again. References that match no known document are
 listed by `civic show` as unmatched, never guessed. `civic links suggest`
 reruns the suggestions by hand.
 
+Issues group documents on one matter. Strongly linked documents (approved
+links other than citations, and related suggestions resting on shared
+title words) are suggested as an issue with a proposed title, such as
+"Critical Energy Infrastructure Hub" for 2026-311 and 2026-312. If some of
+them already belong to an approved issue, the others are suggested as
+additions to it. Nothing is shown on a document until approved.
+
+```sh
+civic issues                              # suggested and approved issues
+civic issues approve 7 --title "CEI Hub fuel storage"
+civic issues reject 2
+civic issues show critical-energy-infrastructure-hub   # timeline of every document's history
+```
+
 ### 5. Open the web UI
 
 ```sh
@@ -171,6 +185,8 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `GET /api/documents?q=&status=&type=&since=&until=&limit=&offset=`: list, most recent activity first
 - `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files, testimony (names filtered by the privacy policy), its approved and suggested links, and the references in its text (stored, listed, unmatched or code)
 - `GET /api/links?status=suggested|approved|rejected|all&limit=&offset=`: links between documents, best suggestions first, with counts by status
+- `GET /api/issues?status=suggested|approved|all`: issues with their documents and date range; `GET /api/issues/{slug}` adds a timeline of every document's history
+- `POST /api/issues` with `{"title":"...","documents":["2026-311"]}`: make an approved issue; `POST /api/issues/{id}` with `{"status":"approved"|"rejected","title":"...","summary":"..."}`: decide, rename or summarize; `POST /api/issues/{id}/documents` with `{"number":"2026-312","status":"approved"|"rejected"}`: add, approve or remove a document; `POST /api/issues/{id}/merge` with `{"from":12}`; `POST /api/issues/{id}/delete`
 - `POST /api/links/{id}` with `{"status":"approved","kind":"companion"}`: approve, reject (or `suggested` to undo) a link, optionally changing its type (cites, amends, replaces, repeals, related, companion)
 - `GET /api/councilors`: everyone in the roster, with seat, term and number of recorded votes
 - `GET /api/councilors/{slug}?since=&until=&q=`: one person's roll call votes, with counts of each vote value, motions moved and seconded, and how often their yes or no vote was on the side with more votes

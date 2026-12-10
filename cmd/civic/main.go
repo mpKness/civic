@@ -37,6 +37,7 @@ Usage:
   civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
   civic [global flags] catalog [<number>]
   civic [global flags] links [suggest | approve <id> [--kind K] | reject <id>] [--status S]
+  civic [global flags] issues [show <slug> | approve <id> [--title T] | reject <id>] [--status S]
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
   civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
@@ -87,7 +88,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "help", "-h", "--help":
 		global.Usage()
 		return nil
-	case "fetch", "crawl", "catalog", "links", "show", "reparse", "serve", "names":
+	case "fetch", "crawl", "catalog", "links", "issues", "show", "reparse", "serve", "names":
 	default:
 		global.Usage()
 		return fmt.Errorf("unknown command %q", global.Arg(0))
@@ -140,6 +141,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.catalog(ctx, rest)
 	case "links":
 		return a.links(ctx, rest)
+	case "issues":
+		return a.issues(ctx, rest)
 	case "show":
 		return a.show(ctx, rest)
 	case "reparse":

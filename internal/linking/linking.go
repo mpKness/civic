@@ -32,6 +32,11 @@ type Result struct {
 	Related int // similarity suggestions made this run
 	Added   int // new suggestions
 	Removed int // earlier suggestions no longer made
+
+	Issues        int // issue suggestions made this run
+	IssueMembers  int // documents suggested for approved issues
+	IssuesAdded   int
+	IssuesRemoved int
 }
 
 // Suggest recomputes all suggestions and syncs them to the store.
@@ -57,8 +62,13 @@ func Suggest(ctx context.Context, st *store.Store) (Result, error) {
 		links = append(links, store.Link{From: p.A, To: p.B, Kind: "related", Origin: "similar", Evidence: p.Evidence, Score: p.Score})
 	}
 	res.Related = len(rel)
-	res.Added, res.Removed, err = st.SyncSuggestions(ctx, links)
-	return res, err
+	if res.Added, res.Removed, err = st.SyncSuggestions(ctx, links); err != nil {
+		return res, err
+	}
+	if err := suggestIssues(ctx, st, docs, rel, &res); err != nil {
+		return res, fmt.Errorf("issue suggestions: %w", err)
+	}
+	return res, nil
 }
 
 // documentKinds are reference kinds that name a document.
@@ -124,6 +134,7 @@ func citeSuggestions(docs []store.DocFeatures, ids map[string]model.ID, listed m
 type Pair struct {
 	A, B     model.ID
 	Score    float64
+	Title    float64 // the title-similarity part of Score
 	Evidence string
 }
 
@@ -268,7 +279,7 @@ func RelatedPairs(docs []store.DocFeatures, boiler map[string]bool) []Pair {
 			if sameSponsor {
 				ev = append(ev, "same sponsor")
 			}
-			out = append(out, Pair{A: da.ID, B: db.ID, Score: math.Round(score*100) / 100, Evidence: strings.Join(ev, "; ")})
+			out = append(out, Pair{A: da.ID, B: db.ID, Score: math.Round(score*100) / 100, Title: title, Evidence: strings.Join(ev, "; ")})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Score > out[j].Score })
