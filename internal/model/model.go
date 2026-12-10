@@ -181,6 +181,19 @@ type Document struct {
 }
 
 // DocumentIdentifier is one of possibly several numbers a document carries.
+// Reference is a mention, in a document's text or links, of another record:
+// an ordinance, resolution or document number, a code chapter, an archive
+// link. Kinds and value formats are adapter-defined. Whether the value
+// matches a stored or catalogued document is decided at query time, so a
+// reference resolves as soon as its target is crawled.
+type Reference struct {
+	DocumentID     ID
+	Kind           string // e.g. ordinance, resolution, document, code, archive
+	Value          string // e.g. "192171", "2026-311", "chapter 17.112", a URL
+	Context        string // the sentence it appears in
+	SourceRecordID ID
+}
+
 // CatalogEntry is a document as a source's listing shows it, whether or not
 // its own page has been fetched. The catalog lets references to documents we
 // haven't crawled resolve to "known, not yet fetched" instead of "unknown".

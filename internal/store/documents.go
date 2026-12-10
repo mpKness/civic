@@ -63,6 +63,7 @@ func (s *Store) SaveDocument(ctx context.Context, g *model.DocumentGraph) error 
 			`DELETE FROM document_event WHERE document_id = ?`, // cascades to motions, roll calls, votes
 			`DELETE FROM amendment WHERE document_id = ?`,
 			`DELETE FROM document_file WHERE document_id = ?`,
+			`DELETE FROM document_reference WHERE document_id = ?`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, d.ID); err != nil {
 				return err
@@ -74,6 +75,15 @@ func (s *Store) SaveDocument(ctx context.Context, g *model.DocumentGraph) error 
 			id.DocumentID = d.ID
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO document_identifier(document_id, scheme, value) VALUES (?, ?, ?)`,
 				d.ID, id.Scheme, id.Value); err != nil {
+				return err
+			}
+		}
+
+		for i := range g.References {
+			r := &g.References[i]
+			r.DocumentID = d.ID
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO document_reference(document_id, kind, value, context, source_record_id) VALUES (?, ?, ?, ?, ?)`,
+				d.ID, r.Kind, r.Value, r.Context, src(r.SourceRecordID, d)); err != nil {
 				return err
 			}
 		}
@@ -256,6 +266,17 @@ func (s *Store) LoadDocument(ctx context.Context, id model.ID) (*model.DocumentG
 			return err
 		}
 		g.Identifiers = append(g.Identifiers, x)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	if err := s.each(ctx, `SELECT kind, value, context, source_record_id FROM document_reference WHERE document_id = ? ORDER BY id`, []any{id}, func(r *sql.Rows) error {
+		x := model.Reference{DocumentID: id}
+		if err := r.Scan(&x.Kind, &x.Value, &x.Context, &x.SourceRecordID); err != nil {
+			return err
+		}
+		g.References = append(g.References, x)
 		return nil
 	}); err != nil {
 		return nil, err

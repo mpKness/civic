@@ -55,7 +55,10 @@ civic show 2026-312                # same document: civic show 192251
 ```
 
 `show` prints the title, status, sponsor, every meeting it came up at, each
-motion with mover and seconder, each roll call, amendments, and file links.
+motion with mover and seconder, each roll call, amendments, file links, and
+the ordinances, resolutions, documents and City Code chapters it cites (each
+with its sentence, and whether it matches a stored or listed document), plus
+the stored documents that cite it.
 
 ### 4. Crawl a recent week
 

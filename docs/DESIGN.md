@@ -132,6 +132,7 @@ This shape also covers the later sources: Legistar and the Oregon Legislature OD
 - robots.txt fetched and cached per host (24 h), checked before every request. Disallowed means skipped and logged.
 - Cache: a URL fetched within its TTL (default 24 h for pages, forever for PDFs) is served from the store. Otherwise a conditional GET with ETag / If-Modified-Since. `--refresh` bypasses.
 - Listing rows are kept in `document_catalog` (number, final number, title, URL, date) whenever a listing page is parsed; `civic catalog` walks every listing page once. Keyed by document number, since a document's URL changes when it passes; an older fetch never overwrites a newer one.
+- References: document parsing records mentions of ordinance, resolution and document numbers and City Code titles/chapters/sections (from page text, links to other council documents, and eFiles archive links whose text is a number) in `document_reference`, with the sentence as evidence. Targets are matched at query time against stored identifiers, then the catalog; anything else is unmatched, never guessed.
 - PDFs are recorded as links but only downloaded on request (`civic fetch <pdf-url>` or `--with-files`), given sizes like 70 MB.
 
 ## 5. Dependencies

@@ -9,6 +9,7 @@ type DocumentGraph struct {
 	Events      []EventGraph
 	Amendments  []Amendment
 	Files       []DocumentFile
+	References  []Reference
 }
 
 // EventGraph is one history entry with its motions and roll calls.

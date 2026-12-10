@@ -263,6 +263,10 @@ func (a *app) printDocument(ctx context.Context, id model.ID, policy privacy.Pol
 		}
 	}
 
+	if err := a.printReferences(ctx, d.ID); err != nil {
+		return err
+	}
+
 	ts, err := a.store.Testimony(ctx, d.ID)
 	if err != nil {
 		return err
