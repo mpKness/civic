@@ -9,6 +9,13 @@
   import Councilors from './routes/Councilors.svelte';
   import Councilor from './routes/Councilor.svelte';
   import './lib/config.svelte.js';
+  import CoverageBar from './lib/CoverageBar.svelte';
+  import { refreshCoverage } from './lib/coverage.svelte.js';
+
+  $effect(() => {
+    route.path;
+    refreshCoverage();
+  });
 
   let page = $derived.by(() => {
     const p = route.path.replace(/\/+$/, '') || '/';
@@ -50,6 +57,7 @@
       <span class="ml-auto hidden text-sm text-slate-500 lg:block dark:text-slate-400">Portland City Council</span>
     </div>
   </header>
+  <CoverageBar />
 
   <main class="mx-auto max-w-6xl px-4 py-6 sm:py-8">
     {#if page.view === 'documents'}
