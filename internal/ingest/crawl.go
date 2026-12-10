@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mpKness/civic/internal/fetch"
+	"github.com/mpKness/civic/internal/linking"
 	"github.com/mpKness/civic/internal/source"
 )
 
@@ -84,7 +85,21 @@ func (in *Ingester) Crawl(ctx context.Context, q source.DiscoverQuery, opts Craw
 			return stats, err
 		}
 	}
+	if stats.Documents > 0 || stats.Catalog > 0 {
+		in.suggestLinks(ctx)
+	}
 	return stats, nil
+}
+
+// suggestLinks refreshes link suggestions after new data. A failure is
+// logged, not returned: the crawl itself succeeded.
+func (in *Ingester) suggestLinks(ctx context.Context) {
+	res, err := linking.Suggest(ctx, in.Store)
+	if err != nil {
+		in.Log.Warn("link suggestions failed", "err", err)
+		return
+	}
+	in.Log.Info("link suggestions", "citations", res.Cites, "related", res.Related, "new", res.Added, "withdrawn", res.Removed)
 }
 
 type queued struct {
@@ -231,5 +246,6 @@ func (in *Ingester) Reparse(ctx context.Context, adapterID string) (*CrawlStats,
 			stats.Unresolved[u]++
 		}
 	}
+	in.suggestLinks(ctx)
 	return stats, nil
 }

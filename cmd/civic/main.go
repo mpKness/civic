@@ -3,6 +3,7 @@
 //	civic fetch <url>                 fetch one page, store it raw, parse it
 //	civic crawl --since 2026-01-01    discover and ingest documents by meeting date
 //	civic catalog                     record every listed document (number, title, URL)
+//	civic links suggest               suggest links between documents for review
 //	civic show <doc-number>           print a document with its full history
 //	civic reparse                     re-run parsers over stored pages (offline)
 //	civic serve --addr :8080           serve the web UI and JSON API
@@ -35,6 +36,7 @@ Usage:
   civic [global flags] fetch [--refresh] <url>
   civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
   civic [global flags] catalog [<number>]
+  civic [global flags] links [suggest | approve <id> [--kind K] | reject <id>] [--status S]
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
   civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
@@ -85,7 +87,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "help", "-h", "--help":
 		global.Usage()
 		return nil
-	case "fetch", "crawl", "catalog", "show", "reparse", "serve", "names":
+	case "fetch", "crawl", "catalog", "links", "show", "reparse", "serve", "names":
 	default:
 		global.Usage()
 		return fmt.Errorf("unknown command %q", global.Arg(0))
@@ -136,6 +138,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.crawl(ctx, rest)
 	case "catalog":
 		return a.catalog(ctx, rest)
+	case "links":
+		return a.links(ctx, rest)
 	case "show":
 		return a.show(ctx, rest)
 	case "reparse":

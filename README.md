@@ -88,6 +88,26 @@ listing pages are cached in the raw store like every fetched page (about
 then resolve to documents that haven't been crawled yet. Run it once; regular
 crawls keep the newest entries current.
 
+### 4c. Review suggested links
+
+```sh
+civic links                          # suggestions, best first, with evidence
+civic links approve 12 --kind companion
+civic links reject 15
+```
+
+After every crawl (and `reparse`), civic suggests links between documents:
+**cites** when a document's text names another document that is stored or
+listed in the catalog, and **related** when two documents look like parts of
+one effort (distinctive title words, the same code chapters or citations,
+heard at the same meetings, same bureau and sponsor). Companion ordinances
+rarely cite each other, so the second kind is how they are found. Nothing is
+linked until you approve it; you can change the type while approving
+(cites, amends, replaces, repeals, related, companion), and a rejected
+suggestion is never made again. References that match no known document are
+listed by `civic show` as unmatched, never guessed. `civic links suggest`
+reruns the suggestions by hand.
+
 ### 5. Open the web UI
 
 ```sh
@@ -149,7 +169,9 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 `civic serve` answers JSON under `/api`:
 
 - `GET /api/documents?q=&status=&type=&since=&until=&limit=&offset=`: list, most recent activity first
-- `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files and testimony (names filtered by the privacy policy)
+- `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files, testimony (names filtered by the privacy policy), its approved and suggested links, and the references in its text (stored, listed, unmatched or code)
+- `GET /api/links?status=suggested|approved|rejected|all&limit=&offset=`: links between documents, best suggestions first, with counts by status
+- `POST /api/links/{id}` with `{"status":"approved","kind":"companion"}`: approve, reject (or `suggested` to undo) a link, optionally changing its type (cites, amends, replaces, repeals, related, companion)
 - `GET /api/councilors`: everyone in the roster, with seat, term and number of recorded votes
 - `GET /api/councilors/{slug}?since=&until=&q=`: one person's roll call votes, with counts of each vote value, motions moved and seconded, and how often their yes or no vote was on the side with more votes
 - `GET /api/meetings?body=&since=&until=&limit=&offset=`: meetings (one body on one date), newest first
