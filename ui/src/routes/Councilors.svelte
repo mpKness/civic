@@ -1,6 +1,8 @@
 <script>
   import { getJSON } from '../lib/api.js';
   import { formatDate, human } from '../lib/format.js';
+  import { coverage, summary, joinRanges } from '../lib/coverage.svelte.js';
+  import AlignmentGrid from '../lib/AlignmentGrid.svelte';
 
   let list = $state(null);
   let error = $state('');
@@ -8,6 +10,28 @@
   getJSON('/api/councilors')
     .then((r) => (list = r.councilors))
     .catch((e) => (error = e.message));
+
+  let insights = $state(null);
+  let insightsError = $state('');
+  let split = $state(true);
+  let since = $state('');
+  let until = $state('');
+  let seq = 0;
+  $effect(() => {
+    const f = { since, until };
+    const mine = ++seq;
+    getJSON('/api/insights', f)
+      .then((r) => mine === seq && ((insights = r), (insightsError = '')))
+      .catch((e) => mine === seq && (insightsError = e.message));
+  });
+
+  // Who was on the winning side most often when the council split.
+  let winning = $derived(
+    (insights?.members ?? [])
+      .filter((m) => m.majorityOf >= 5)
+      .map((m) => ({ ...m, pct: Math.round((100 * m.withMajority) / m.majorityOf) }))
+      .sort((a, b) => b.pct - a.pct || b.majorityOf - a.majorityOf),
+  );
 
   // The first membership names the seat; others (committees) are listed by name.
   function seat(c) {
@@ -68,4 +92,56 @@
       {/each}
     </ul>
   {/each}
+{/if}
+
+{#if list?.length}
+  <section class="card mt-8 p-4">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 class="text-base font-semibold">Voting alignment</h2>
+        <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">How often each pair voted the same way, as a percentage of roll calls where both voted yes or no.</p>
+      </div>
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="inline-flex rounded-lg border border-slate-300 p-0.5 text-sm dark:border-slate-700" role="group" aria-label="Which roll calls">
+          <button class="rounded-md px-2.5 py-1 {split ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : ''}" aria-pressed={split} onclick={() => (split = true)}>Split votes</button>
+          <button class="rounded-md px-2.5 py-1 {split ? '' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'}" aria-pressed={!split} onclick={() => (split = false)}>All votes</button>
+        </div>
+        <label class="w-36"><span class="sr-only">From</span><input class="input" type="date" bind:value={since} aria-label="From" /></label>
+        <label class="w-36"><span class="sr-only">To</span><input class="input" type="date" bind:value={until} aria-label="To" /></label>
+      </div>
+    </div>
+    {#if insightsError}
+      <p class="mt-4 text-sm text-rose-700 dark:text-rose-400">Couldn't load voting alignment: {insightsError}</p>
+    {:else if !insights}
+      <div class="mt-4 h-64 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800"></div>
+    {:else if insights.rollCalls === 0}
+      <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">No roll calls in this range.</p>
+    {:else}
+      <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
+        {insights.splitRollCalls} of {insights.rollCalls} roll calls were split (at least one yes and one no).
+        {split ? 'Unanimous votes are left out, since everyone agrees on them.' : 'Most votes are unanimous, so most pairs score high here.'}
+        {#if summary(coverage.data)}{summary(coverage.data)}{coverage.data.gaps.length ? `, except ${joinRanges(coverage.data.gaps)}` : ''}.{/if}
+      </p>
+      <div class="mt-3 grid gap-6 lg:grid-cols-[auto_minmax(0,1fr)]">
+        <AlignmentGrid data={insights} {split} />
+        <div>
+          <h3 class="label">On the winning side of split votes</h3>
+          {#if winning.length === 0}
+            <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">No split roll calls that weren't tied.</p>
+          {:else}
+            <ul class="mt-2 space-y-1.5 text-sm">
+              {#each winning as m (m.slug)}
+                <li class="grid grid-cols-[8rem_minmax(0,1fr)_4.5rem] items-center gap-2">
+                  <a href="/councilors/{m.slug}" class="truncate text-inherit">{m.name}</a>
+                  <div class="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" aria-hidden="true"><div class="h-2 rounded-full bg-sky-500" style="width: {m.pct}%"></div></div>
+                  <span class="text-right text-slate-600 tabular-nums dark:text-slate-400" title="{m.withMajority} of {m.majorityOf} split roll calls">{m.pct}% <span class="text-xs">of {m.majorityOf}</span></span>
+                </li>
+              {/each}
+            </ul>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Members who are usually on the winning side when the council splits are often the deciding votes. Tied roll calls aren't counted, nor anyone with fewer than 5 such votes.</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </section>
 {/if}
