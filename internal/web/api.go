@@ -73,6 +73,7 @@ type eventJSON struct {
 	AgendaKind string         `json:"agendaKind,omitempty"`
 	AgendaItem string         `json:"agendaItem,omitempty"`
 	AgendaURL  string         `json:"agendaUrl,omitempty"`
+	Meeting    string         `json:"meeting,omitempty"` // UI path of the meeting page
 	Action     string         `json:"action"`
 	ActionRaw  string         `json:"actionRaw"`
 	Motions    []motionJSON   `json:"motions"`
@@ -91,6 +92,7 @@ type motionJSON struct {
 
 type nameJSON struct {
 	Name       string `json:"name"`
+	Slug       string `json:"slug,omitempty"`       // councilor page, when the name matched someone
 	Unresolved bool   `json:"unresolved,omitempty"` // matched no one in the roster
 }
 
@@ -227,7 +229,12 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	out := s.documentView(g, names, ts)
+	bodies, err := s.store.Bodies(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out := s.documentView(g, names, bodies, ts)
 	if rec, err := s.store.SourceRecordByID(ctx, g.Document.SourceRecordID); err == nil {
 		if out.SourceURL == "" {
 			out.SourceURL = httpURL(rec.URL)
@@ -242,7 +249,7 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string, ts []model.Testimony) documentJSON {
+func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string, bodies map[model.ID]model.Body, ts []model.Testimony) documentJSON {
 	d := g.Document
 	out := documentJSON{
 		Number: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
@@ -257,34 +264,7 @@ func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string,
 		out.Identifiers = append(out.Identifiers, identifierJSON{Label: identifierLabel(x.Scheme), Value: x.Value})
 	}
 	for _, e := range g.Events {
-		ev := eventJSON{
-			Seq: e.Event.Seq, Date: e.Event.OccurredOn.String(), Body: e.BodyName,
-			AgendaKind: e.Event.AgendaKind, AgendaItem: e.Event.AgendaItemRef,
-			Action: string(e.Event.Action), ActionRaw: e.Event.ActionRaw,
-			Motions: []motionJSON{}, RollCalls: []rollCallJSON{}, Notes: []string{},
-		}
-		if e.Meeting != nil {
-			ev.AgendaURL = httpURL(e.Meeting.AgendaURL)
-		}
-		byMotion := map[int][]rollCallJSON{}
-		for _, rc := range e.RollCalls {
-			byMotion[rc.MotionIndex] = append(byMotion[rc.MotionIndex], rollCallView(rc, names))
-		}
-		for i, m := range e.Motions {
-			mv := motionJSON{
-				Text: m.TextRaw, Amendment: m.AmendmentLabel, Result: string(m.Result),
-				Mover: personName(names, m.MoverNameRaw, m.MoverPersonID), Seconder: personName(names, m.SeconderNameRaw, m.SeconderPersonID),
-				RollCalls: nonNil(byMotion[i]),
-			}
-			ev.Motions = append(ev.Motions, mv)
-		}
-		ev.RollCalls = nonNil(byMotion[-1])
-		for _, n := range strings.Split(e.Event.NotesRaw, "\n") {
-			if n = strings.TrimSpace(n); n != "" {
-				ev.Notes = append(ev.Notes, n)
-			}
-		}
-		out.Events = append(out.Events, ev)
+		out.Events = append(out.Events, eventView(e, names, bodies))
 	}
 	for _, a := range g.Amendments {
 		out.Amendments = append(out.Amendments, amendmentJSON{Label: a.Label, Status: a.Status, StatusRaw: a.StatusRaw, OfferedOn: a.OfferedOn.String(), URL: httpURL(a.FileURL)})
@@ -329,6 +309,54 @@ func (s *Server) testimonyView(ts []model.Testimony) testimonyJSON {
 	return out
 }
 
+func eventView(e model.EventGraph, names map[model.ID]string, bodies map[model.ID]model.Body) eventJSON {
+	ev := eventJSON{
+		Seq: e.Event.Seq, Date: e.Event.OccurredOn.String(), Body: e.BodyName,
+		AgendaKind: e.Event.AgendaKind, AgendaItem: e.Event.AgendaItemRef,
+		Action: string(e.Event.Action), ActionRaw: e.Event.ActionRaw,
+		Motions: []motionJSON{}, RollCalls: []rollCallJSON{}, Notes: []string{},
+	}
+	if e.Meeting != nil {
+		ev.AgendaURL = agendaURL(e.Meeting.AgendaURL)
+		if b, ok := bodies[e.Meeting.BodyID]; ok && !e.Meeting.Date.IsZero() {
+			ev.Meeting = meetingPath(e.Meeting.Date, b.Slug)
+		}
+	}
+	byMotion := map[int][]rollCallJSON{}
+	for _, rc := range e.RollCalls {
+		byMotion[rc.MotionIndex] = append(byMotion[rc.MotionIndex], rollCallView(rc, names))
+	}
+	for i, m := range e.Motions {
+		ev.Motions = append(ev.Motions, motionJSON{
+			Text: m.TextRaw, Amendment: m.AmendmentLabel, Result: string(m.Result),
+			Mover: personName(names, m.MoverNameRaw, m.MoverPersonID), Seconder: personName(names, m.SeconderNameRaw, m.SeconderPersonID),
+			RollCalls: nonNil(byMotion[i]),
+		})
+	}
+	ev.RollCalls = nonNil(byMotion[-1])
+	for _, n := range strings.Split(e.Event.NotesRaw, "\n") {
+		if n = strings.TrimSpace(n); n != "" {
+			ev.Notes = append(ev.Notes, n)
+		}
+	}
+	return ev
+}
+
+// meetingPath is the UI path of a body's meeting on a date.
+func meetingPath(d model.Date, bodySlug string) string {
+	return "/meetings/" + d.String() + "/" + url.PathEscape(bodySlug)
+}
+
+// agendaURL drops links that only point at the site's home page, which the
+// source shows for meetings whose agenda isn't published yet.
+func agendaURL(raw string) string {
+	u := httpURL(raw)
+	if p, err := url.Parse(u); err != nil || p.Path == "" || p.Path == "/" {
+		return ""
+	}
+	return u
+}
+
 func rollCallView(rc model.RollCallGraph, names map[model.ID]string) rollCallJSON {
 	out := rollCallJSON{Question: rc.RollCall.QuestionRaw, Result: string(rc.RollCall.Result), Groups: []voteGroupJSON{}}
 	idx := map[string]int{}
@@ -354,7 +382,11 @@ func personName(names map[model.ID]string, raw string, id model.ID) *nameJSON {
 	if raw == "" {
 		return nil
 	}
-	return &nameJSON{Name: raw, Unresolved: id == 0}
+	n := &nameJSON{Name: raw, Unresolved: id == 0}
+	if id != 0 && names[id] != "" {
+		n.Slug = store.Slug(names[id])
+	}
+	return n
 }
 
 // httpURL passes through only absolute http(s) URLs, so scraped links can't

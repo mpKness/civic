@@ -36,6 +36,7 @@ func testStore(t *testing.T) *store.Store {
 	must(st.EnsureBody(ctx, &council))
 	green := model.Person{DisplayName: "Pat Green"}
 	must(st.EnsurePerson(ctx, &green))
+	must(st.AddMembership(ctx, model.Membership{PersonID: green.ID, BodyID: council.ID, Role: "councilor", District: "4", Start: model.Date{Year: 2025, Month: 1, Day: 1}}))
 	rec := model.SourceRecord{URL: "https://example.test/doc/1", FetchedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 		HTTPStatus: 200, SHA256: "abc", Size: 3, AdapterID: "test"}
 	must(st.InsertSourceRecord(ctx, &rec))
@@ -50,6 +51,7 @@ func testStore(t *testing.T) *store.Store {
 		Events: []model.EventGraph{{
 			Event:    model.DocumentEvent{BodyID: council.ID, OccurredOn: day, Action: model.ActionPassed, ActionRaw: "Passed as amended", NotesRaw: "Note one\n\nNote two"},
 			BodyName: "City Council",
+			Meeting:  &model.Meeting{BodyID: council.ID, Date: day, AgendaURL: "https://example.test/agenda/2026/11/12"},
 			Motions:  []model.Motion{{Kind: "amend", TextRaw: "Motion to amend", MoverNameRaw: "Green", MoverPersonID: green.ID, SeconderNameRaw: "Smith", Result: model.ResultPassed}},
 			RollCalls: []model.RollCallGraph{
 				{MotionIndex: 0, Votes: []model.Vote{
@@ -216,6 +218,82 @@ func TestHTTPURL(t *testing.T) {
 	} {
 		if got := httpURL(in); got != want {
 			t.Errorf("httpURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestCouncilorsAndMeetings(t *testing.T) {
+	h := New(testStore(t), Options{UI: testUI}).Handler()
+	decode := func(path string, v any) {
+		t.Helper()
+		w := get(t, h, "GET", path)
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var list councilorListJSON
+	decode("/api/councilors", &list)
+	if len(list.Councilors) != 1 || list.Councilors[0].Slug != "pat-green" || list.Councilors[0].Votes != 2 || list.Councilors[0].Memberships[0].District != "4" {
+		t.Fatalf("councilors = %+v", list)
+	}
+
+	var c councilorJSON
+	decode("/api/councilors/pat-green", &c)
+	st := c.Stats
+	// Two yes votes: one 1-1 tie (not counted for majority), one 1-0.
+	if st.RollCalls != 2 || st.Values[0] != (voteCountJSON{"yes", 2}) || st.MajorityOf != 1 || st.WithMajority != 1 || st.Moved != 1 || st.Seconded != 0 {
+		t.Errorf("stats = %+v", st)
+	}
+	if len(c.Votes) != 2 || c.Votes[0].Document != "2026-1" || c.Votes[0].Meeting != "/meetings/2026-11-12/council" {
+		t.Errorf("votes = %+v", c.Votes)
+	}
+	decode("/api/councilors/pat-green?since=2026-12-01", &c)
+	if c.Stats.RollCalls != 0 || c.Stats.Moved != 0 {
+		t.Errorf("filtered stats = %+v", c.Stats)
+	}
+	if w := get(t, h, "GET", "/api/councilors/nobody"); w.Code != 404 {
+		t.Errorf("unknown councilor: %d", w.Code)
+	}
+
+	var ml meetingListJSON
+	decode("/api/meetings", &ml)
+	if len(ml.Meetings) != 1 || ml.Meetings[0].Path != "/meetings/2026-11-12/council" || ml.Meetings[0].Items != 1 || ml.Meetings[0].RollCalls != 2 {
+		t.Fatalf("meetings = %+v", ml)
+	}
+	var m meetingJSON
+	decode("/api/meetings/2026-11-12/council", &m)
+	if len(m.Agenda) != 1 || m.Agenda[0].Document != "2026-1" || len(m.Agenda[0].Event.Motions) != 1 || m.AgendaURL == "" {
+		t.Fatalf("meeting = %+v", m)
+	}
+	if mv := m.Agenda[0].Event.Motions[0].Mover; mv == nil || mv.Slug != "pat-green" {
+		t.Errorf("mover = %+v", mv)
+	}
+	for _, p := range []string{"/api/meetings/2026-11-13/council", "/api/meetings/not-a-date/council"} {
+		if w := get(t, h, "GET", p); w.Code != 404 {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+
+	var d documentJSON
+	decode("/api/documents/2026-1", &d)
+	if d.Events[0].Meeting != "/meetings/2026-11-12/council" {
+		t.Errorf("document event meeting = %q", d.Events[0].Meeting)
+	}
+}
+
+func TestAgendaURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://www.portland.gov/":                         "",
+		"https://www.portland.gov":                          "",
+		"javascript:alert(1)":                               "",
+		"https://www.portland.gov/council/agenda/2026/12/2": "https://www.portland.gov/council/agenda/2026/12/2",
+	} {
+		if got := agendaURL(in); got != want {
+			t.Errorf("agendaURL(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
