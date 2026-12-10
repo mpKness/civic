@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/mpKness/civic/internal/model"
@@ -29,8 +30,27 @@ type membershipJSON struct {
 
 type councilorJSON struct {
 	councilorSummaryJSON
-	Stats voteStatsJSON    `json:"stats"`
-	Votes []personVoteJSON `json:"votes"`
+	Stats     voteStatsJSON    `json:"stats"`
+	Votes     []personVoteJSON `json:"votes"`
+	Sponsored []sponsoredJSON  `json:"sponsored"`
+}
+
+// sponsoredJSON is a document the councilor is named on as introducing.
+type sponsoredJSON struct {
+	Document   string           `json:"document"`
+	DocType    string           `json:"docType,omitempty"`
+	Title      string           `json:"title"`
+	Status     string           `json:"status,omitempty"`
+	StatusRaw  string           `json:"statusRaw,omitempty"`
+	Amended    bool             `json:"amended,omitempty"`
+	Lead       bool             `json:"lead"` // named first
+	With       []sponsorRefJSON `json:"with"` // the other people named, in order
+	FirstHeard string           `json:"firstHeard,omitempty"`
+}
+
+type sponsorRefJSON struct {
+	Name string `json:"name"`
+	Slug string `json:"slug,omitempty"` // unset when the name matches no one in the roster
 }
 
 // voteStatsJSON summarizes a voting record. It counts what the record says
@@ -126,6 +146,10 @@ func (s *Server) getCouncilor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := councilorJSON{councilorSummaryJSON: memberSummary(*m), Votes: []personVoteJSON{}}
+	if out.Sponsored, err = s.sponsoredBy(r, m.Person.ID, members, f); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	out.Stats.Moved, out.Stats.Seconded, err = s.store.PersonMotionCounts(ctx, m.Person.ID, f)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -169,4 +193,41 @@ func (s *Server) getCouncilor(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// sponsoredBy lists the documents whose "Introduced by" line names personID.
+func (s *Server) sponsoredBy(r *http.Request, personID model.ID, members []store.Member, f store.VoteFilter) ([]sponsoredJSON, error) {
+	docs, err := s.store.IntroducedDocuments(r.Context(), f)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[model.ID]store.Member{}
+	for _, m := range members {
+		byID[m.Person.ID] = m
+	}
+	out := []sponsoredJSON{}
+	for _, d := range docs {
+		sps := store.Sponsors(d.IntroducedBy, members)
+		pos := slices.IndexFunc(sps, func(sp store.Sponsor) bool { return sp.PersonID == personID })
+		if pos < 0 {
+			continue
+		}
+		sj := sponsoredJSON{Document: d.Number, DocType: d.DocType, Title: d.Title, Status: string(d.Status), StatusRaw: d.StatusRaw,
+			Amended: d.AmendedByBody, Lead: pos == 0, With: []sponsorRefJSON{}, FirstHeard: d.FirstHeard.String()}
+		if d.ShortTitle != "" {
+			sj.Title = d.ShortTitle
+		}
+		for k, sp := range sps {
+			if k == pos {
+				continue
+			}
+			if m, ok := byID[sp.PersonID]; ok && sp.PersonID != 0 {
+				sj.With = append(sj.With, sponsorRefJSON{Name: m.Person.DisplayName, Slug: m.Slug})
+			} else {
+				sj.With = append(sj.With, sponsorRefJSON{Name: sp.Name})
+			}
+		}
+		out = append(out, sj)
+	}
+	return out, nil
 }
