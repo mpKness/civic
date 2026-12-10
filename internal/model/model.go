@@ -181,6 +181,22 @@ type Document struct {
 }
 
 // DocumentIdentifier is one of possibly several numbers a document carries.
+// CatalogEntry is a document as a source's listing shows it, whether or not
+// its own page has been fetched. The catalog lets references to documents we
+// haven't crawled resolve to "known, not yet fetched" instead of "unknown".
+type CatalogEntry struct {
+	AdapterID      string
+	URL            string
+	ExternalID     string // the source's document number, e.g. "2026-311"
+	Number         string // number given on final action, e.g. ordinance "192250"; "" if none
+	DocType        string
+	Title          string
+	Disposition    string
+	ListedDate     Date // the date the listing shows (meeting, final disposition or last action)
+	SourceRecordID ID
+	SeenAt         time.Time
+}
+
 type DocumentIdentifier struct {
 	DocumentID ID
 	Scheme     string // document_number, ordinance_number, resolution_number, bill, ...

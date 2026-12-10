@@ -19,6 +19,10 @@ type CrawlOptions struct {
 	Refresh   bool          // refetch documents even if cached
 	IndexTTL  time.Duration // how long a cached index page is trusted (default 1h)
 	Limit     int           // stop after this many documents (0: no limit)
+	// IndexOnly walks listing pages only, recording each listed document in
+	// the catalog without fetching its page. With an empty window it walks
+	// every page of every listing.
+	IndexOnly bool
 	// Progress, if set, is called after each page is handled, from the
 	// crawling goroutine.
 	Progress func(Progress)
@@ -56,6 +60,7 @@ type CrawlStats struct {
 	Documents  int
 	Testimony  int
 	Files      int
+	Catalog    int // listing rows recorded
 	FromCache  int
 	Errors     []string
 	Unresolved map[string]int
@@ -153,6 +158,7 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 		switch item.kind {
 		case source.KindDocumentIndex:
 			stats.IndexPages++
+			stats.Catalog += out.Catalog
 		case source.KindDocument:
 			stats.Documents += len(out.Documents)
 		case source.KindTestimony:
@@ -165,6 +171,7 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 		}
 		for _, l := range out.Links {
 			switch {
+			case opts.IndexOnly && l.Kind != source.KindDocumentIndex:
 			case l.Kind == source.KindFile && opts.Files && item.kind == source.KindDocument:
 				push(l.URL, l.Kind)
 			case l.Kind == source.KindTestimony && !opts.Testimony:

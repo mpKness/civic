@@ -209,3 +209,43 @@ func TestTestimonyAttachesToDocument(t *testing.T) {
 		t.Errorf("outcome = %+v", out)
 	}
 }
+
+func TestCatalogWalkFetchesListingsOnly(t *testing.T) {
+	ctx := context.Background()
+	in, tr := newTestIngester(t, map[string]string{
+		portland.UpcomingIndexURL: "documents-upcoming.html",
+		portland.PastIndexURL:     "documents-past-page0.html",
+		docURL:                    "document-2026-312.html",
+	})
+	stats, err := in.Crawl(ctx, source.DiscoverQuery{}, CrawlOptions{IndexOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Catalog != 50 || stats.Documents != 0 {
+		t.Errorf("catalog = %d, documents = %d", stats.Catalog, stats.Documents)
+	}
+	// With no window, every next page is walked (page 1 is not a fixture).
+	if tr.hits[portland.PastIndexURL+"?page=1"] != 1 {
+		t.Error("catalog walk did not page through the past listing")
+	}
+	for u := range tr.hits {
+		if strings.Contains(u, "/council/documents/") && !strings.Contains(u, "page=") &&
+			u != portland.UpcomingIndexURL && u != portland.PastIndexURL {
+			t.Errorf("catalog walk fetched a document page: %s", u)
+		}
+	}
+	m, err := in.Store.LookupCatalog(ctx, "192259")
+	if err != nil || len(m) != 1 || m[0].Entry.ExternalID != "2026-401" {
+		t.Fatalf("lookup 192259 = %+v, %v", m, err)
+	}
+
+	// Once a listed document is fetched, the lookup links to it.
+	if _, err := in.FetchURL(ctx, docURL, false, source.DiscoverQuery{}); err != nil {
+		t.Fatal(err)
+	}
+	in.Store.UpsertCatalog(ctx, []model.CatalogEntry{{AdapterID: portland.AdapterID, URL: docURL, ExternalID: "2026-312", SourceRecordID: m[0].Entry.SourceRecordID}})
+	m, err = in.Store.LookupCatalog(ctx, "2026-312")
+	if err != nil || len(m) != 1 || m[0].DocumentID == 0 {
+		t.Errorf("lookup 2026-312 after fetch = %+v, %v", m, err)
+	}
+}

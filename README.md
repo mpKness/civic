@@ -70,6 +70,19 @@ less on a re-run, because pages are cached for 24 hours. For a quick try, add
 testimony entries spread over many pages. When it finishes, run `civic show <doc-number>` for any document
 it listed; its testimony summary appears at the bottom.
 
+### 4b. Build the document catalog (once)
+
+```sh
+civic catalog              # every page of the council listings, about 6 minutes
+civic catalog 192171       # look up an ordinance, resolution or document number
+```
+
+`catalog` walks every page of portland.gov's document listings (back to 2021)
+and records each listed document's number, title, URL and date, without
+fetching its page (a few hundred KB in all). References between documents can
+then resolve to documents that haven't been crawled yet. Run it once; regular
+crawls keep the newest entries current.
+
 ### 5. Open the web UI
 
 ```sh

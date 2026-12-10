@@ -64,6 +64,8 @@ type Result struct {
 	Documents []model.DocumentGraph
 	Testimony []TestimonyBatch
 	Links     []Link
+	// Catalog holds documents seen on listing pages, fetched or not.
+	Catalog []model.CatalogEntry
 }
 
 // TestimonyBatch is testimony for one document, identified by the adapter's
