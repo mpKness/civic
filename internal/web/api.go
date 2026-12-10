@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mpKness/civic/internal/model"
+	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/store"
 )
 
@@ -121,10 +122,19 @@ type fileJSON struct {
 	Downloaded bool   `json:"downloaded"`
 }
 
+// testimonyJSON carries no withheld names: individuals reach the browser
+// only as counts, or as the group they named.
 type testimonyJSON struct {
+	Total         int                 `json:"total"`
+	Counts        []positionCountJSON `json:"counts"`
+	Organizations []testimonyItemJSON `json:"organizations"` // organizations and officials, by name
+	Affiliated    []testimonyItemJSON `json:"affiliated"`    // individuals who named a group; name is the group
+	Private       privateJSON         `json:"private"`       // everyone else, counted by position
+}
+
+type privateJSON struct {
 	Total  int                 `json:"total"`
 	Counts []positionCountJSON `json:"counts"`
-	Items  []testimonyItemJSON `json:"items"`
 }
 
 type positionCountJSON struct {
@@ -134,8 +144,8 @@ type positionCountJSON struct {
 
 type testimonyItemJSON struct {
 	Name     string `json:"name"`
-	Withheld bool   `json:"withheld"`
 	Position string `json:"position"`
+	Count    int    `json:"count"`
 }
 
 func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
@@ -287,16 +297,14 @@ func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string,
 }
 
 func (s *Server) testimonyView(ts []model.Testimony) testimonyJSON {
-	out := testimonyJSON{Total: len(ts), Counts: []positionCountJSON{}, Items: []testimonyItemJSON{}}
+	out := testimonyJSON{Total: len(ts), Counts: []positionCountJSON{}, Organizations: []testimonyItemJSON{}, Affiliated: []testimonyItemJSON{}, Private: privateJSON{Counts: []positionCountJSON{}}}
 	counts := map[string]int{}
 	for _, t := range ts {
 		pos := t.PositionRaw
 		if pos == "" {
-			pos = "No position given"
+			pos = privacy.NoPosition
 		}
 		counts[pos]++
-		name, shown := s.policy.DisplayName(t)
-		out.Items = append(out.Items, testimonyItemJSON{Name: name, Withheld: !shown, Position: pos})
 	}
 	for p, n := range counts {
 		out.Counts = append(out.Counts, positionCountJSON{Position: p, Count: n})
@@ -307,6 +315,17 @@ func (s *Server) testimonyView(ts []model.Testimony) testimonyJSON {
 		}
 		return out.Counts[i].Position < out.Counts[j].Position
 	})
+	g := privacy.Group(ts, s.policy)
+	for _, e := range g.Named {
+		out.Organizations = append(out.Organizations, testimonyItemJSON{Name: e.Name, Position: e.Position, Count: e.Count})
+	}
+	for _, e := range g.Affiliated {
+		out.Affiliated = append(out.Affiliated, testimonyItemJSON{Name: e.Name, Position: e.Position, Count: e.Count})
+	}
+	out.Private.Total = g.PrivateTotal
+	for _, e := range g.Private {
+		out.Private.Counts = append(out.Private.Counts, positionCountJSON{Position: e.Position, Count: e.Count})
+	}
 	return out
 }
 
