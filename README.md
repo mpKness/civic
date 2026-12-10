@@ -34,6 +34,17 @@ alias civic='docker run --rm -v civic-data:/data civic'
 
 Your data lives in the Docker volume `civic-data` and survives between runs.
 
+To update and start the web UI in one step, run the script from the repository:
+
+```sh
+scripts/run-local.sh              # git pull, docker build, serve on http://localhost:8080
+scripts/run-local.sh --reparse    # also re-run the parsers first (after pulling parser changes)
+scripts/run-local.sh --setup      # reparse and build the catalog first (about 15 minutes, needed once)
+```
+
+`--help` lists the rest (`--no-pull`, `--no-build`, `--port N`). Stop a running
+crawl before using `--reparse` or `--setup`.
+
 ### 2b. Or run with Go
 
 Needs Go 1.24 or newer (`go version`).
