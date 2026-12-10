@@ -37,9 +37,22 @@
     });
   });
 
+  let insights = $state(null);
+  let iseq = 0;
+  async function loadInsights(f) {
+    const mine = ++iseq;
+    try {
+      const res = await getJSON('/api/insights', { since: f.since, until: f.until });
+      if (mine === iseq) insights = res;
+    } catch {
+      if (mine === iseq) insights = null;
+    }
+  }
+
   async function load(f) {
     const mine = ++seq;
     loading = true;
+    loadInsights(f);
     try {
       const res = await getJSON('/api/councilors/' + encodeURIComponent(slug), f);
       if (mine !== seq) return;
@@ -61,6 +74,57 @@
   const valueLabel = { yes: 'Yes', no: 'No', absent: 'Absent', abstain: 'Abstained', recused: 'Recused', excused: 'Excused' };
 
   let seat = $derived(c?.memberships[0]);
+
+  const pctOf = (a, b) => (b ? Math.round((100 * a) / b) : null);
+
+  // This councilor's row of the alignment grid, on split votes.
+  let me = $derived(insights?.members.findIndex((m) => m.slug === slug) ?? -1);
+  let alike = $derived(
+    me < 0
+      ? []
+      : insights.members
+          .map((m, i) => ({ ...m, cell: insights.alignment.split[me][i] }))
+          .filter((m) => m.slug !== slug && m.cell[1] >= 5)
+          .map((m) => ({ ...m, pct: pctOf(...m.cell) }))
+          .sort((a, b) => b.pct - a.pct || b.cell[1] - a.cell[1]),
+  );
+
+  // Everyone who shares this councilor's district, this councilor first.
+  let district = $derived(seat?.district);
+  let colleagues = $derived(
+    me < 0 || !district
+      ? []
+      : insights.members
+          .map((m, i) => ({ ...m, cell: insights.alignment.split[me][i] }))
+          .filter((m) => m.district === district)
+          .sort((a, b) => (b.slug === slug) - (a.slug === slug)),
+  );
+
+  // Ordinances and resolutions are voted on; presentations and reports are
+  // usually placed on file, so their outcomes are counted apart.
+  const isLegislation = (d) => /ordinance|resolution/.test(d.docType ?? '');
+  let sponsoredCounts = $derived.by(() => {
+    const out = { lead: 0, co: 0, legislation: 0, passed: 0, amended: 0, failed: 0, pending: 0, items: 0, onFile: 0 };
+    for (const d of c?.sponsored ?? []) {
+      d.lead ? out.lead++ : out.co++;
+      if (!isLegislation(d)) {
+        out.items++;
+        if (d.status === 'placed_on_file') out.onFile++;
+        continue;
+      }
+      out.legislation++;
+      if (d.amended) out.amended++;
+      if (d.status === 'passed') out.passed++;
+      else if (d.status === 'failed') out.failed++;
+      else if (!d.status || d.status === 'pending') out.pending++;
+    }
+    return out;
+  });
+  let sponsoredShown = $state(10);
+  const statusTone = {
+    passed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+    failed: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
+  };
   let pct = $derived(c && c.stats.majorityOf ? Math.round((100 * c.stats.withMajority) / c.stats.majorityOf) : null);
 </script>
 
@@ -145,6 +209,103 @@
         <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">Yes or no votes on the side that got more yes-or-no votes. Tied roll calls and other votes (absent, abstained) aren't counted.</p>
       {/if}
     </div>
+  </section>
+
+  {#if insights && me >= 0}
+    <div class="mt-5 grid gap-5 lg:grid-cols-2">
+      <section class="card min-w-0 p-4">
+        <h2 class="text-base font-semibold">Votes most alike</h2>
+        <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">How often each colleague voted the same way as {c.name} in split roll calls (at least one yes and one no) where both voted yes or no. Colleagues with fewer than 5 such votes are left out.</p>
+        {#if alike.length === 0}
+          <p class="mt-3 text-sm text-slate-500 dark:text-slate-400">No split roll calls in this range.</p>
+        {:else}
+          <ul class="mt-3 space-y-1.5 text-sm">
+            {#each alike as m (m.slug)}
+              <li class="grid grid-cols-[9rem_minmax(0,1fr)_5.5rem] items-center gap-2">
+                <a href="/councilors/{m.slug}" class="truncate text-inherit">{m.name}</a>
+                <div class="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" aria-hidden="true"><div class="h-2 rounded-full bg-sky-500" style="width: {m.pct}%"></div></div>
+                <span class="text-right text-slate-600 tabular-nums dark:text-slate-400" title="Same vote in {m.cell[0]} of {m.cell[1]} split roll calls">{m.pct}% <span class="text-xs">of {m.cell[1]}</span></span>
+              </li>
+            {/each}
+          </ul>
+          <p class="mt-3 text-xs text-slate-500 dark:text-slate-400"><a href="/councilors">See the whole council's grid</a>.</p>
+        {/if}
+      </section>
+
+      {#if colleagues.length > 1}
+        <section class="card min-w-0 p-4">
+          <h2 class="text-base font-semibold">District {district}</h2>
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">The councilors elected from District {district}, side by side.</p>
+          <div class="mt-3 overflow-x-auto">
+            <table class="w-full text-sm tabular-nums">
+              <thead class="text-left text-xs text-slate-500 dark:text-slate-400">
+                <tr class="border-b border-slate-100 dark:border-slate-800">
+                  <th class="py-1.5 pr-2 font-medium"></th>
+                  <th class="px-2 py-1.5 text-right font-medium" title="Roll calls with a recorded vote">Roll calls</th>
+                  <th class="px-2 py-1.5 text-right font-medium" title="Absent, abstained, excused or recused">Missed</th>
+                  <th class="px-2 py-1.5 text-right font-medium" title="On the winning side of split roll calls that weren't tied">Winning side</th>
+                  <th class="px-2 py-1.5 text-right font-medium" title="Documents introduced, alone or with others; how many passed">Introduced</th>
+                  <th class="py-1.5 pl-2 text-right font-medium" title="Same vote as {c.name} in split roll calls">Agrees</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                {#each colleagues as m (m.slug)}
+                  {@const sp = m.sponsorship}
+                  <tr class={m.slug === slug ? 'font-semibold' : ''}>
+                    <td class="py-1.5 pr-2">{#if m.slug === slug}{m.name}{:else}<a href="/councilors/{m.slug}" class="text-inherit">{m.name}</a>{/if}</td>
+                    <td class="px-2 py-1.5 text-right">{m.rollCalls}</td>
+                    <td class="px-2 py-1.5 text-right">{m.other}{#if m.rollCalls}<span class="ml-1 text-xs font-normal text-slate-500">({pctOf(m.other, m.rollCalls)}%)</span>{/if}</td>
+                    <td class="px-2 py-1.5 text-right">{m.majorityOf ? `${pctOf(m.withMajority, m.majorityOf)}%` : '–'}</td>
+                    <td class="px-2 py-1.5 text-right">{sp.lead + sp.co}{#if sp.lead + sp.co}<span class="ml-1 text-xs font-normal text-slate-500">({sp.passed} passed)</span>{/if}</td>
+                    <td class="py-1.5 pl-2 text-right">{m.slug === slug ? '' : m.cell[1] ? `${pctOf(...m.cell)}%` : '–'}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {/if}
+    </div>
+  {/if}
+
+  <section class="card mt-5 p-4">
+    <h2 class="text-base font-semibold">Introduced</h2>
+    {#if c.sponsored.length === 0}
+      <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">{filtered ? 'Nothing matches these filters.' : `No documents name ${c.name} under "Introduced by" yet.`}</p>
+    {:else}
+      {@const sc = sponsoredCounts}
+      <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div><p class="label">Documents</p><p class="mt-0.5 text-xl font-semibold tabular-nums">{c.sponsored.length}</p><p class="text-xs text-slate-500 dark:text-slate-400">{sc.lead} lead, {sc.co} co-sponsored</p></div>
+        <div><p class="label">Ordinances and resolutions</p><p class="mt-0.5 text-xl font-semibold tabular-nums">{sc.legislation}</p><p class="text-xs text-slate-500 dark:text-slate-400">{sc.amended} amended by the council</p></div>
+        <div>
+          <p class="label">Of those, passed</p>
+          <p class="mt-0.5 text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">{sc.passed}</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">{sc.failed} failed, {sc.pending} pending{sc.legislation - sc.passed - sc.failed - sc.pending ? `, ${sc.legislation - sc.passed - sc.failed - sc.pending} other` : ''}</p>
+        </div>
+        <div><p class="label">Other items</p><p class="mt-0.5 text-xl font-semibold tabular-nums">{sc.items}</p><p class="text-xs text-slate-500 dark:text-slate-400">Presentations, reports, hearings; {sc.onFile} placed on file</p></div>
+      </div>
+      <ul class="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+        {#each c.sponsored.slice(0, sponsoredShown) as d (d.document)}
+          <li class="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2.5 text-sm">
+            <span class="min-w-0">
+              <a href="/documents/{encodeURIComponent(d.document)}" class="font-mono text-xs">{d.document}</a>
+              <span class="ml-1 text-slate-800 dark:text-slate-200">{d.title}</span>
+            </span>
+            <span class="flex items-start justify-end gap-1.5 text-xs whitespace-nowrap">
+              {#if d.amended}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Amended</span>{/if}
+              <span class="rounded-full px-2 py-0.5 {statusTone[d.status] ?? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}">{d.statusRaw || human(d.status) || 'Pending'}</span>
+            </span>
+            <span class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
+              {[human(d.docType), d.lead ? 'Lead sponsor' : 'Co-sponsor', d.firstHeard ? `first heard ${formatDate(d.firstHeard)}` : ''].filter(Boolean).join(' · ')}{#if d.with.length}{' · with '}{#each d.with as w, i (i)}{i ? ', ' : ''}{#if w.slug}<a href="/councilors/{w.slug}">{w.name}</a>{:else}{w.name}{/if}{/each}{/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+      {#if c.sponsored.length > sponsoredShown}
+        <button class="mt-2 text-sm font-medium text-sky-700 hover:underline dark:text-sky-400" onclick={() => (sponsoredShown = c.sponsored.length)}>Show all {c.sponsored.length}</button>
+      {/if}
+      <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">From each document's "Introduced by" line, matched to the roster by full name. Dates are when the document was first heard.</p>
+    {/if}
   </section>
 
   <section class="card mt-5">
