@@ -132,6 +132,10 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 
 - `GET /api/documents?q=&status=&type=&since=&until=&limit=&offset=`: list, most recent activity first
 - `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files and testimony (names filtered by the privacy policy)
+- `GET /api/councilors`: everyone in the roster, with seat, term and number of recorded votes
+- `GET /api/councilors/{slug}?since=&until=&q=`: one person's roll call votes, with counts of each vote value, motions moved and seconded, and how often their yes or no vote was on the side with more votes
+- `GET /api/meetings?body=&since=&until=&limit=&offset=`: meetings (one body on one date), newest first
+- `GET /api/meetings/{date}/{body}`: the documents heard at a meeting, with their motions and roll calls
 - `GET /api/facets`: statuses and document types present, for filters
 - `GET /api/config`: `{"readOnly": bool}`
 - `GET /api/crawls`: the running crawl, if any, and recent history

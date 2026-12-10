@@ -2,7 +2,7 @@
   import { getJSON } from '../lib/api.js';
   import { formatDate, human } from '../lib/format.js';
   import StatusBadge from '../lib/StatusBadge.svelte';
-  import RollCall from '../lib/RollCall.svelte';
+  import EventDetail from '../lib/EventDetail.svelte';
 
   let { number } = $props();
 
@@ -74,28 +74,16 @@
                 <span class="absolute top-1.5 -left-[1.92rem] size-3 rounded-full border-2 border-white bg-sky-500 dark:border-slate-900"></span>
                 <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                   <time class="text-sm font-semibold">{formatDate(e.date) || 'Date not shown'}</time>
-                  <span class="text-sm text-slate-500 dark:text-slate-400">{e.body || 'Unknown body'}{e.agendaKind ? ` · ${e.agendaKind}` : ''}</span>
+                  {#if e.meeting}
+                    <a href={e.meeting} class="text-sm">{e.body || 'Meeting'}</a><span class="text-sm text-slate-500 dark:text-slate-400">{e.agendaKind ? ` · ${e.agendaKind}` : ''}</span>
+                  {:else}
+                    <span class="text-sm text-slate-500 dark:text-slate-400">{e.body || 'Unknown body'}{e.agendaKind ? ` · ${e.agendaKind}` : ''}</span>
+                  {/if}
                   {#if e.agendaUrl}<a class="text-xs" href={e.agendaUrl} target="_blank" rel="noopener">Agenda ↗</a>{/if}
                 </div>
                 <p class="mt-1 font-medium">{e.actionRaw || human(e.action)}</p>
 
-                {#each e.motions as m, i (i)}
-                  <div class="mt-3 space-y-2">
-                    <p class="text-sm text-slate-700 dark:text-slate-300">{m.text}</p>
-                    <p class="text-xs text-slate-500 dark:text-slate-400">
-                      Moved by {m.mover?.name ?? 'not recorded'}, seconded by {m.seconder?.name ?? 'not recorded'}{m.result ? ` · ${human(m.result)}` : ''}
-                    </p>
-                    {#each m.rollCalls as rc, j (j)}<RollCall {rc} />{/each}
-                  </div>
-                {/each}
-                {#each e.rollCalls as rc, j (j)}
-                  <div class="mt-3"><RollCall {rc} /></div>
-                {/each}
-                {#if e.notes.length}
-                  <ul class="mt-2 space-y-0.5 text-sm text-slate-600 dark:text-slate-400">
-                    {#each e.notes as n, k (k)}<li>{n}</li>{/each}
-                  </ul>
-                {/if}
+                <EventDetail {e} />
               </li>
             {/each}
           </ol>

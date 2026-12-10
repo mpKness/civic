@@ -1,5 +1,6 @@
 <script>
   import { human } from './format.js';
+  import PersonName from './PersonName.svelte';
   let { rc } = $props();
 
   const tone = {
@@ -29,7 +30,7 @@
         <dt class="w-24 shrink-0 font-medium {tone[g.value] ?? 'text-slate-600 dark:text-slate-400'}">{g.label} ({g.names.length})</dt>
         <dd class="text-slate-700 dark:text-slate-300">
           {#each g.names as n, i}
-            {#if i > 0}{', '}{/if}<span title={n.unresolved ? 'This name matched no one in the roster' : undefined} class={n.unresolved ? 'underline decoration-amber-500 decoration-dotted' : ''}>{n.name}</span>
+            {#if i > 0}{', '}{/if}<PersonName {n} />
           {/each}
         </dd>
       </div>
