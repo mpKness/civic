@@ -24,6 +24,7 @@ const (
 	KindDocumentIndex PageKind = "document_index"
 	KindTestimony     PageKind = "testimony"
 	KindAgenda        PageKind = "agenda"
+	KindAgendaIndex   PageKind = "agenda_index" // lists of agendas
 	KindFile          PageKind = "file" // PDFs and other attachments
 )
 
@@ -66,6 +67,8 @@ type Result struct {
 	Links     []Link
 	// Catalog holds documents seen on listing pages, fetched or not.
 	Catalog []model.CatalogEntry
+	// Agendas holds parsed agenda pages.
+	Agendas []model.AgendaGraph
 }
 
 // TestimonyBatch is testimony for one document, identified by the adapter's

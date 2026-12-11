@@ -1,5 +1,5 @@
 // Package portland is the source adapter for Portland City Council documents
-// published on www.portland.gov/council/documents.
+// and agendas published on www.portland.gov/council.
 //
 // Everything Portland-specific (URL shapes, CSS classes, wording such as
 // "Moved by X and seconded by Y") lives in this package. It produces generic
@@ -44,7 +44,7 @@ func (*Adapter) Info() source.Info {
 }
 
 // ParserVersion implements source.Adapter. Bump when parse output changes.
-func (*Adapter) ParserVersion() string { return "portland-council/2" }
+func (*Adapter) ParserVersion() string { return "portland-council/3" }
 
 // Classify implements source.Adapter.
 func (*Adapter) Classify(u *url.URL) (source.PageKind, bool) {
@@ -63,8 +63,8 @@ func (*Adapter) Classify(u *url.URL) (source.PageKind, bool) {
 			return KindTestimonyItem, true
 		}
 		return source.KindDocument, true
-	case strings.HasPrefix(p, "/council/agenda/"):
-		return source.KindAgenda, true
+	case p == "/council/agenda" || strings.HasPrefix(p, "/council/agenda/"):
+		return classifyAgenda(p)
 	case strings.HasPrefix(p, "/sites/default/files/council-documents/"),
 		strings.HasPrefix(p, "/sites/default/files/council-amendments/"):
 		return source.KindFile, true
@@ -93,8 +93,12 @@ func (a *Adapter) Parse(rec model.SourceRecord, body []byte, q source.DiscoverQu
 		return ParseIndex(rec, body, q)
 	case source.KindTestimony:
 		return ParseTestimony(rec, body)
+	case source.KindAgendaIndex:
+		return ParseAgendaIndex(rec, body, q)
+	case source.KindAgenda:
+		return ParseAgenda(rec, body, q)
 	default:
-		// Agendas and files are stored but not parsed yet.
+		// Files are stored but not parsed.
 		return &source.Result{}, nil
 	}
 }
