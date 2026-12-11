@@ -55,7 +55,7 @@ func runJSON(r store.CrawlRun) crawlRunJSON {
 	out := crawlRunJSON{
 		ID: r.ID, Trigger: r.Trigger, Status: r.Status, StartedAt: stamp(r.StartedAt), FinishedAt: stamp(r.FinishedAt),
 		Since: r.Since.String(), Until: r.Until.String(), Limit: r.Limit, Testimony: r.Testimony, Files: r.Files, Refresh: r.Refresh,
-		Counts: ingest.CrawlCounts{IndexPages: r.IndexPages, Documents: r.Documents, Testimony: r.TestimonyItems,
+		Counts: ingest.CrawlCounts{IndexPages: r.IndexPages, Documents: r.Documents, Agendas: r.Agendas, Testimony: r.TestimonyItems,
 			Files: r.FilesFetched, FromCache: r.FromCache, Errors: len(r.Errors)},
 		Errors: nonNil(r.Errors), Unresolved: r.Unresolved, Error: r.Error,
 	}

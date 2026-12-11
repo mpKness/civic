@@ -37,3 +37,19 @@ func (g *DocumentGraph) Identifier(scheme string) string {
 	}
 	return ""
 }
+
+// AgendaGraph is one published agenda page: the sessions it schedules and
+// their items in agenda order. It is saved whole, replacing any earlier
+// parse of the same page, since agendas are edited until the meeting.
+type AgendaGraph struct {
+	URL      string
+	BodyName string // body as named by the source, e.g. "City Council"
+	Sessions []AgendaSession
+}
+
+// AgendaSession is one meeting on an agenda.
+type AgendaSession struct {
+	Meeting Meeting // BodyID is filled by the ingester
+	Status  string  // the source's session status, e.g. "Adjourned"; "" before the meeting
+	Items   []AgendaItem
+}

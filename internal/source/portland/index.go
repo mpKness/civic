@@ -21,9 +21,10 @@ const (
 	PastIndexURL     = BaseURL + "/council/documents/past"
 )
 
-// Seeds implements source.Adapter: both listings, first page.
+// Seeds implements source.Adapter: both document listings, first page,
+// and the council's agenda page, which leads to every body's agendas.
 func (*Adapter) Seeds(q source.DiscoverQuery) ([]string, error) {
-	return []string{UpcomingIndexURL, PastIndexURL}, nil
+	return []string{UpcomingIndexURL, PastIndexURL, AgendaHomeURL}, nil
 }
 
 // IndexEntry is one row of a documents listing.

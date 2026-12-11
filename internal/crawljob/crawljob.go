@@ -147,6 +147,7 @@ func (m *Manager) execute(ctx context.Context, j *job, p Params) {
 	run.FinishedAt = m.now().UTC()
 	if stats != nil {
 		run.IndexPages, run.Documents, run.TestimonyItems = stats.IndexPages, stats.Documents, stats.Testimony
+		run.Agendas = stats.Agendas
 		run.FilesFetched, run.FromCache, run.Errors, run.Unresolved = stats.Files, stats.FromCache, stats.Errors, stats.Unresolved
 	}
 	switch {
@@ -276,6 +277,6 @@ func (m *Manager) Wait() {
 }
 
 func countsOf(r store.CrawlRun) ingest.CrawlCounts {
-	return ingest.CrawlCounts{IndexPages: r.IndexPages, Documents: r.Documents, Testimony: r.TestimonyItems,
+	return ingest.CrawlCounts{IndexPages: r.IndexPages, Documents: r.Documents, Agendas: r.Agendas, Testimony: r.TestimonyItems,
 		Files: r.FilesFetched, FromCache: r.FromCache, Errors: len(r.Errors)}
 }

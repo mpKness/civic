@@ -35,6 +35,7 @@ type CrawlRun struct {
 
 	IndexPages     int
 	Documents      int
+	Agendas        int
 	TestimonyItems int
 	FilesFetched   int
 	FromCache      int
@@ -82,10 +83,10 @@ func (s *Store) FinishCrawlRun(ctx context.Context, r *CrawlRun) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		UPDATE crawl_run SET status = ?, finished_at = ?, index_pages = ?, documents = ?, testimony_items = ?,
+		UPDATE crawl_run SET status = ?, finished_at = ?, index_pages = ?, documents = ?, agendas = ?, testimony_items = ?,
 			files_fetched = ?, from_cache = ?, errors_json = ?, unresolved_json = ?, error = ?
 		WHERE id = ?`,
-		r.Status, timeStr(r.FinishedAt), r.IndexPages, r.Documents, r.TestimonyItems, r.FilesFetched, r.FromCache,
+		r.Status, timeStr(r.FinishedAt), r.IndexPages, r.Documents, r.Agendas, r.TestimonyItems, r.FilesFetched, r.FromCache,
 		string(ej), string(uj), r.Error, r.ID)
 	return err
 }
@@ -102,14 +103,14 @@ func (s *Store) MarkInterruptedCrawlRuns(ctx context.Context) (int64, error) {
 }
 
 const crawlRunCols = `id, trigger, status, started_at, finished_at, since, until, doc_limit, testimony, files, refresh,
-	index_pages, documents, testimony_items, files_fetched, from_cache, errors_json, unresolved_json, error`
+	index_pages, documents, agendas, testimony_items, files_fetched, from_cache, errors_json, unresolved_json, error`
 
 func scanCrawlRun(row interface{ Scan(...any) error }) (CrawlRun, error) {
 	var r CrawlRun
 	var started, finished, since, until, ej, uj string
 	var testimony, files, refresh int
 	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &started, &finished, &since, &until, &r.Limit, &testimony, &files, &refresh,
-		&r.IndexPages, &r.Documents, &r.TestimonyItems, &r.FilesFetched, &r.FromCache, &ej, &uj, &r.Error)
+		&r.IndexPages, &r.Documents, &r.Agendas, &r.TestimonyItems, &r.FilesFetched, &r.FromCache, &ej, &uj, &r.Error)
 	if err != nil {
 		return r, err
 	}

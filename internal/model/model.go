@@ -144,6 +144,27 @@ type Meeting struct {
 	SourceRecordID ID
 }
 
+// AgendaItem is one item on a meeting's agenda, in the order the agenda
+// lists it. It names its document by URL and number rather than by ID, so
+// items can be shown before the document's own page has been fetched.
+type AgendaItem struct {
+	ID             ID
+	MeetingID      ID
+	AgendaURL      string
+	ExternalID     string // the source's ID for the item, e.g. "relation-26483"
+	Seq            int    // position on the agenda, from 1
+	Number         string // item number as printed; "" for unnumbered items
+	Section        string // e.g. "Consent agenda"
+	DocumentURL    string
+	DocumentNumber string // e.g. "2026-413"
+	Title          string // the document's title, or the item's note when it has no document
+	DocType        string
+	TimeRequested  string
+	Note           string // e.g. "Second reading agenda item"
+	Disposition    string // the body's action as the agenda records it; "" before the meeting
+	SourceRecordID ID
+}
+
 // DocumentStatus is a small normalized status. The source's own wording is
 // kept in Document.StatusRaw.
 type DocumentStatus string
