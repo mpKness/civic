@@ -76,8 +76,9 @@ if $pull; then
 fi
 
 if $build; then
-  step "docker build -t $image ."
-  docker build -t "$image" .
+  version=$(git describe --always --dirty 2>/dev/null || echo dev)
+  step "docker build -t $image . (version $version)"
+  docker build --build-arg CIVIC_VERSION="$version" -t "$image" .
 fi
 
 if $reparse; then
