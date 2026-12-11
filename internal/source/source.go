@@ -25,7 +25,7 @@ const (
 	KindTestimony     PageKind = "testimony"
 	KindAgenda        PageKind = "agenda"
 	KindAgendaIndex   PageKind = "agenda_index" // lists of agendas
-	KindFile          PageKind = "file" // PDFs and other attachments
+	KindFile          PageKind = "file"         // PDFs and other attachments
 )
 
 // Info describes an adapter.

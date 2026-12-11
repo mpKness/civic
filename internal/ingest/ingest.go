@@ -55,6 +55,7 @@ type Outcome struct {
 	Documents  []model.ID
 	Testimony  int
 	Catalog    int // listing rows recorded
+	Agendas    int // agenda pages saved
 	Links      []source.Link
 	Unresolved []string // names that matched no person
 	FromCache  bool
@@ -133,6 +134,20 @@ func (in *Ingester) save(ctx context.Context, a source.Adapter, st *adapterState
 			return fmt.Errorf("save catalog: %w", err)
 		}
 		out.Catalog += len(res.Catalog)
+	}
+	for i := range res.Agendas {
+		g := &res.Agendas[i]
+		body, err := in.body(ctx, a, st, g.BodyName)
+		if err != nil {
+			return err
+		}
+		for j := range g.Sessions {
+			g.Sessions[j].Meeting.BodyID = body.ID
+		}
+		if err := in.Store.SaveAgenda(ctx, g); err != nil {
+			return fmt.Errorf("save agenda %s: %w", g.URL, err)
+		}
+		out.Agendas++
 	}
 	for _, b := range res.Testimony {
 		docID, err := model.ID(0), store.ErrNotFound

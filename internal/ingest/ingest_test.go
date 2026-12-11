@@ -249,3 +249,41 @@ func TestCatalogWalkFetchesListingsOnly(t *testing.T) {
 		t.Errorf("lookup 2026-312 after fetch = %+v, %v", m, err)
 	}
 }
+
+func TestCrawlSavesAgendas(t *testing.T) {
+	ctx := context.Background()
+	councilAgenda := portland.BaseURL + "/council/agenda/2026/12/9"
+	in, tr := newTestIngester(t, map[string]string{
+		portland.AgendaHomeURL: "agenda-home.html",
+		councilAgenda:          "agenda-council-2026-12-9.html",
+	})
+	q := source.DiscoverQuery{Since: model.Date{Year: 2026, Month: 12, Day: 1}, Now: time.Date(2026, 12, 5, 18, 0, 0, 0, time.UTC)}
+	stats, err := in.Crawl(ctx, q, CrawlOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Agendas != 1 {
+		t.Errorf("agendas = %d, want 1 (errors %v)", stats.Agendas, stats.Errors)
+	}
+	if tr.hits[portland.BaseURL+"/council/agenda/public-works-committee"] != 1 {
+		t.Error("committee agenda page not requested")
+	}
+	if tr.hits[portland.BaseURL+"/council/agenda/2026/9/30"] != 0 {
+		t.Error("agenda before the window requested")
+	}
+	// The agenda's documents are followed (they 404 here).
+	if tr.hits[portland.BaseURL+"/council/documents/report/accepted/2026-413"] != 1 {
+		t.Error("agenda document not requested")
+	}
+	m, err := in.Store.Meeting(ctx, model.Date{Year: 2026, Month: 12, Day: 10}, "city-council")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.AgendaItems != 4 || m.AgendaURL != councilAgenda {
+		t.Errorf("Dec 10 session = %+v", m)
+	}
+	items, err := in.Store.MeetingAgenda(ctx, m.Date, m.BodyID)
+	if err != nil || len(items) != 4 || items[1].Item.Number != "10" {
+		t.Errorf("Dec 10 items = %+v, %v", items, err)
+	}
+}

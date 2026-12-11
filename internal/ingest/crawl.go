@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"time"
 
@@ -43,6 +44,7 @@ type Progress struct {
 type CrawlCounts struct {
 	IndexPages int `json:"indexPages"`
 	Documents  int `json:"documents"`
+	Agendas    int `json:"agendas"`
 	Testimony  int `json:"testimony"`
 	Files      int `json:"files"`
 	FromCache  int `json:"fromCache"`
@@ -51,7 +53,7 @@ type CrawlCounts struct {
 
 // Counts returns the running totals.
 func (s *CrawlStats) Counts() CrawlCounts {
-	return CrawlCounts{IndexPages: s.IndexPages, Documents: s.Documents, Testimony: s.Testimony,
+	return CrawlCounts{IndexPages: s.IndexPages, Documents: s.Documents, Agendas: s.Agendas, Testimony: s.Testimony,
 		Files: s.Files, FromCache: s.FromCache, Errors: len(s.Errors)}
 }
 
@@ -59,6 +61,7 @@ func (s *CrawlStats) Counts() CrawlCounts {
 type CrawlStats struct {
 	IndexPages int
 	Documents  int
+	Agendas    int
 	Testimony  int
 	Files      int
 	Catalog    int // listing rows recorded
@@ -117,7 +120,16 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 		}
 	}
 	for _, s := range seeds {
-		push(s, source.KindDocumentIndex)
+		k := source.KindDocumentIndex
+		if u, err := url.Parse(s); err == nil {
+			if c, ok := a.Classify(u); ok {
+				k = c
+			}
+		}
+		if opts.IndexOnly && k != source.KindDocumentIndex {
+			continue // index-only crawls build the document catalog only
+		}
+		push(s, k)
 	}
 	report := func(item queued, result string, err error) {
 		if opts.Progress == nil {
@@ -141,7 +153,7 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 
 		req := fetch.Request{URL: item.url, AdapterID: a.Info().ID, PageKind: string(item.kind), Refresh: opts.Refresh}
 		switch item.kind {
-		case source.KindDocumentIndex:
+		case source.KindDocumentIndex, source.KindAgendaIndex:
 			req.TTL, req.Refresh = opts.IndexTTL, false
 		case source.KindFile:
 			req.TTL, req.Refresh = -1, false
@@ -171,9 +183,11 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 			continue
 		}
 		switch item.kind {
-		case source.KindDocumentIndex:
+		case source.KindDocumentIndex, source.KindAgendaIndex:
 			stats.IndexPages++
 			stats.Catalog += out.Catalog
+		case source.KindAgenda:
+			stats.Agendas += out.Agendas
 		case source.KindDocument:
 			stats.Documents += len(out.Documents)
 		case source.KindTestimony:
@@ -241,6 +255,7 @@ func (in *Ingester) Reparse(ctx context.Context, adapterID string) (*CrawlStats,
 			continue
 		}
 		stats.Documents += len(out.Documents)
+		stats.Agendas += out.Agendas
 		stats.Testimony += out.Testimony
 		for _, u := range out.Unresolved {
 			stats.Unresolved[u]++

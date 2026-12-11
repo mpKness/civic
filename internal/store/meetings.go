@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"time"
 
 	"github.com/mpKness/civic/internal/model"
 )
@@ -18,6 +19,7 @@ type MeetingFilter struct {
 	Body         string // body slug
 	Limit        int    // default 50
 	Offset       int
+	Ascending    bool // oldest first, e.g. for upcoming meetings
 }
 
 // MeetingSummary is one body's meeting on one date.
@@ -29,6 +31,10 @@ type MeetingSummary struct {
 	AgendaURL string
 	Items     int // documents heard
 	RollCalls int
+	// From the agenda, when it has been fetched.
+	AgendaItems int       // items listed, documents or not
+	StartsAt    time.Time // first session's start; zero if unknown
+	Status      string    // last session's status as the source gives it
 }
 
 const meetingSelect = `
@@ -37,14 +43,20 @@ const meetingSelect = `
 		(SELECT count(DISTINCT e.document_id) FROM document_event e JOIN meeting m2 ON m2.id = e.meeting_id
 			WHERE m2.body_id = b.id AND m2.date = m.date),
 		(SELECT count(*) FROM roll_call rc JOIN document_event e ON e.id = rc.event_id JOIN meeting m2 ON m2.id = e.meeting_id
-			WHERE m2.body_id = b.id AND m2.date = m.date)
+			WHERE m2.body_id = b.id AND m2.date = m.date),
+		(SELECT count(*) FROM agenda_item a JOIN meeting m2 ON m2.id = a.meeting_id
+			WHERE m2.body_id = b.id AND m2.date = m.date),
+		COALESCE(MIN(NULLIF(m.starts_at, '')), ''),
+		COALESCE((SELECT m2.status FROM meeting m2 WHERE m2.body_id = b.id AND m2.date = m.date AND m2.status <> ''
+			ORDER BY m2.starts_at DESC LIMIT 1), '')
 	FROM meeting m JOIN body b ON b.id = m.body_id`
 
 func scanMeeting(r interface{ Scan(...any) error }) (MeetingSummary, error) {
 	var m MeetingSummary
-	var date string
-	err := r.Scan(&date, &m.BodyID, &m.BodyName, &m.BodySlug, &m.AgendaURL, &m.Items, &m.RollCalls)
-	m.Date = dateOf(date)
+	var date, starts string
+	err := r.Scan(&date, &m.BodyID, &m.BodyName, &m.BodySlug, &m.AgendaURL, &m.Items, &m.RollCalls,
+		&m.AgendaItems, &starts, &m.Status)
+	m.Date, m.StartsAt = dateOf(date), timeOf(starts)
 	return m, err
 }
 
@@ -71,7 +83,11 @@ func (s *Store) ListMeetings(ctx context.Context, f MeetingFilter) ([]MeetingSum
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += ` GROUP BY m.date, b.id ORDER BY m.date DESC, b.parent_id IS NOT NULL, b.name LIMIT ? OFFSET ?`
+	order := "m.date DESC, b.parent_id IS NOT NULL, b.name"
+	if f.Ascending {
+		order = "m.date, MIN(NULLIF(m.starts_at, '')), b.parent_id IS NOT NULL, b.name"
+	}
+	q += ` GROUP BY m.date, b.id ORDER BY ` + order + ` LIMIT ? OFFSET ?`
 	args = append(args, f.Limit+1, f.Offset)
 	var out []MeetingSummary
 	err := s.each(ctx, q, args, func(r *sql.Rows) error {
