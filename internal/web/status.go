@@ -241,7 +241,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		out.Storage.CheckedAt = stamp(checked)
 	}
 
-	out.Attention = attention(&out, cov.LastCrawled, now)
+	lastOK := cov.LastCrawled // older than the runs read above, if none of them succeeded
+	if out.Crawl.LastSucceeded != nil {
+		lastOK, _ = time.Parse(time.RFC3339, out.Crawl.LastSucceeded.FinishedAt)
+	}
+	out.Attention = attention(&out, lastOK, now)
 	out.Status = "ok"
 	for _, a := range out.Attention {
 		if a.Level == "warn" {

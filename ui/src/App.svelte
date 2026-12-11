@@ -11,6 +11,7 @@
   import Issues from './routes/Issues.svelte';
   import Issue from './routes/Issue.svelte';
   import Review from './routes/Review.svelte';
+  import Status from './routes/Status.svelte';
   import './lib/config.svelte.js';
   import CoverageBar from './lib/CoverageBar.svelte';
   import { refreshCoverage } from './lib/coverage.svelte.js';
@@ -33,6 +34,7 @@
     const is = p.match(/^\/issues\/([^/]+)$/);
     if (is) return { view: 'issue', slug: decodeURIComponent(is[1]) };
     if (p === '/review') return { view: 'review' };
+    if (p === '/status') return { view: 'status' };
     if (p === '/councilors') return { view: 'councilors' };
     const c = p.match(/^\/councilors\/([^/]+)$/);
     if (c) return { view: 'councilor', slug: decodeURIComponent(c[1]) };
@@ -51,7 +53,7 @@
         <span class="hidden sm:inline">civic</span>
       </a>
       <nav class="-mr-4 flex min-w-0 gap-0.5 overflow-x-auto pr-4 text-sm sm:mr-0 sm:gap-1 sm:pr-0">
-        {#each [['/documents', 'Documents', page.view.startsWith('document')], ['/issues', 'Issues', page.view.startsWith('issue')], ['/meetings', 'Meetings', page.view.startsWith('meeting')], ['/councilors', 'Councilors', page.view.startsWith('councilor')], ['/review', 'Review', page.view === 'review'], ['/crawls', 'Crawls', page.view === 'crawls']] as [href, label, current] (href)}
+        {#each [['/documents', 'Documents', page.view.startsWith('document')], ['/issues', 'Issues', page.view.startsWith('issue')], ['/meetings', 'Meetings', page.view.startsWith('meeting')], ['/councilors', 'Councilors', page.view.startsWith('councilor')], ['/review', 'Review', page.view === 'review'], ['/crawls', 'Crawls', page.view === 'crawls'], ['/status', 'Status', page.view === 'status']] as [href, label, current] (href)}
           <a
             {href}
             aria-current={current ? 'page' : undefined}
@@ -97,6 +99,8 @@
       {/key}
     {:else if page.view === 'crawls'}
       <Crawls />
+    {:else if page.view === 'status'}
+      <Status />
     {:else}
       <NotFound />
     {/if}
