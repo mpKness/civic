@@ -56,7 +56,7 @@ func TestParseHashRejects(t *testing.T) {
 	for _, s := range []string{
 		"", "secret", "pbkdf2-sha256:600000:abc", "bcrypt:10:c2FsdHNhbHQ:a2V5",
 		"pbkdf2-sha256:10:c2FsdHNhbHRz:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", // too few iterations
-		"pbkdf2-sha256:600000:c2FsdHNhbHRz:AAAA",                                     // short key
+		"pbkdf2-sha256:600000:c2FsdHNhbHRz:AAAA",                                    // short key
 		"pbkdf2-sha256:600000:!!:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 	} {
 		if _, err := ParseHash(s); err == nil {

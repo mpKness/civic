@@ -7,6 +7,7 @@
 //	civic show <doc-number>           print a document with its full history
 //	civic reparse                     re-run parsers over stored pages (offline)
 //	civic serve --addr :8080           serve the web UI and JSON API
+//	civic hash-password               hash the admin password for CIVIC_ADMIN_PASSWORD_HASH
 //	civic version                     print the build version
 package main
 
@@ -43,8 +44,14 @@ Usage:
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
   civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
-  civic [global flags] serve [--addr :8080] [--read-only] [--allow-host names] [--show-private]
+  civic [global flags] serve [--addr :8080] [--read-only] [--allow-host names] [--show-private] [--client-ip-header H]
+  civic hash-password < password
   civic version
+
+Admin sign-in: set CIVIC_ADMIN_PASSWORD_HASH to the output of
+` + "`civic hash-password`" + ` (or CIVIC_ADMIN_PASSWORD to the password itself, for
+local use). Without either, nobody can sign in and crawls, review and the
+Status page are unavailable in the web UI.
 
 Global flags:
 `
@@ -99,6 +106,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "version", "--version":
 		printVersion(stdout)
 		return nil
+	case "hash-password":
+		return hashPassword(os.Stdin, stdout, stderr)
 	case "fetch", "crawl", "catalog", "links", "issues", "show", "reparse", "serve", "names":
 	default:
 		global.Usage()

@@ -43,7 +43,7 @@ func TestLinksAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	h := New(st, Options{UI: testUI, Crawls: m}).Handler()
+	h := newAdmin(t, st, Options{UI: testUI, Crawls: m})
 
 	var list linkListJSON
 	if err := json.Unmarshal(get(t, h, "GET", "/api/links").Body.Bytes(), &list); err != nil {
@@ -55,6 +55,14 @@ func TestLinksAPI(t *testing.T) {
 	l := list.Links[0]
 	if l.From.Number != "2026-2" || l.To.Number != "2026-1" || l.Kind != "cites" || !l.To.Stored || l.Evidence != "This changes Ordinance 190001." {
 		t.Errorf("link = %+v", l)
+	}
+	// Signed out, the suggestion is not on the document page.
+	pub := New(st, Options{UI: testUI}).Handler()
+	if body := get(t, pub, "GET", "/api/documents/2026-2").Body.String(); !strings.Contains(body, `"links":[]`) {
+		t.Errorf("public document page shows a suggested link: %s", body)
+	}
+	if body := get(t, h, "GET", "/api/documents/2026-2").Body.String(); strings.Contains(body, `"links":[]`) {
+		t.Errorf("admin document page misses the suggested link: %s", body)
 	}
 	path := "/api/links/" + itoa(l.ID)
 
@@ -91,7 +99,7 @@ func TestLinksAPI(t *testing.T) {
 	}
 
 	// A read-only server refuses decisions.
-	ro := New(st, Options{UI: testUI}).Handler()
+	ro := newAdmin(t, st, Options{UI: testUI})
 	if w := post(t, ro, path, `{"status":"rejected"}`, civic); w.Code != 403 {
 		t.Errorf("read-only decide: %d", w.Code)
 	}

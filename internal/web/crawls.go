@@ -15,7 +15,12 @@ import (
 )
 
 type configJSON struct {
-	ReadOnly bool `json:"readOnly"` // controls such as starting crawls are off
+	// ReadOnly: controls such as starting crawls are off for this visitor,
+	// because they are not signed in or the server is read-only.
+	ReadOnly       bool `json:"readOnly"`
+	ServerReadOnly bool `json:"serverReadOnly"` // civic serve --read-only
+	Admin          bool `json:"admin"`          // signed in as admin
+	LoginEnabled   bool `json:"loginEnabled"`   // an admin password is set
 }
 
 type crawlRunJSON struct {
@@ -79,7 +84,11 @@ func stamp(t time.Time) string {
 }
 
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, configJSON{ReadOnly: s.readOnly()})
+	writeJSON(w, http.StatusOK, s.configFor(s.isAdmin(r)))
+}
+
+func (s *Server) configFor(admin bool) configJSON {
+	return configJSON{ReadOnly: s.readOnly() || !admin, ServerReadOnly: s.readOnly(), Admin: admin, LoginEnabled: s.password != nil}
 }
 
 func (s *Server) readOnly() bool { return s.crawls == nil }

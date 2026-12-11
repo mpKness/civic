@@ -253,7 +253,7 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	out := s.documentView(g, names, bodies, ts)
+	out := s.documentView(g, names, bodies, ts, s.policyFor(r))
 	if rec, err := s.store.SourceRecordByID(ctx, g.Document.SourceRecordID); err == nil {
 		if out.SourceURL == "" {
 			out.SourceURL = httpURL(rec.URL)
@@ -292,7 +292,7 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string, bodies map[model.ID]model.Body, ts []model.Testimony) documentJSON {
+func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string, bodies map[model.ID]model.Body, ts []model.Testimony, policy privacy.Policy) documentJSON {
 	d := g.Document
 	out := documentJSON{
 		Number: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
@@ -315,11 +315,11 @@ func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string,
 	for _, f := range g.Files {
 		out.Files = append(out.Files, fileJSON{Kind: string(f.Kind), Label: f.Label, URL: httpURL(f.URL), Size: f.SizeText, Downloaded: f.FetchedRecordID != 0})
 	}
-	out.Testimony = s.testimonyView(ts)
+	out.Testimony = s.testimonyView(ts, policy)
 	return out
 }
 
-func (s *Server) testimonyView(ts []model.Testimony) testimonyJSON {
+func (s *Server) testimonyView(ts []model.Testimony, policy privacy.Policy) testimonyJSON {
 	out := testimonyJSON{Total: len(ts), Counts: []positionCountJSON{}, Organizations: []testimonyItemJSON{}, Affiliated: []testimonyItemJSON{}, Private: privateJSON{Counts: []positionCountJSON{}}}
 	counts := map[string]int{}
 	for _, t := range ts {
@@ -338,7 +338,7 @@ func (s *Server) testimonyView(ts []model.Testimony) testimonyJSON {
 		}
 		return out.Counts[i].Position < out.Counts[j].Position
 	})
-	g := privacy.Group(ts, s.policy)
+	g := privacy.Group(ts, policy)
 	for _, e := range g.Named {
 		out.Organizations = append(out.Organizations, testimonyItemJSON{Name: e.Name, Position: e.Position, Count: e.Count})
 	}

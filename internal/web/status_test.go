@@ -18,7 +18,7 @@ func TestStatusAPI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "raw", "ab", "cd", "abcd1"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := New(st, Options{UI: testUI, DataDir: dir, Build: BuildInfo{Version: "v-test", GoVersion: "go-test"}}).Handler()
+	h := newAdmin(t, st, Options{UI: testUI, DataDir: dir, Build: BuildInfo{Version: "v-test", GoVersion: "go-test"}})
 	w := get(t, h, "GET", "/api/status")
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, w.Body)

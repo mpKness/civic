@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mpKness/civic/internal/auth"
 	"github.com/mpKness/civic/internal/crawljob"
 	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/store"
@@ -39,11 +40,17 @@ type Server struct {
 	dataDir string
 	dbPath  string
 	disk    diskCache
+
+	password       *auth.Hash
+	sessions       *auth.Sessions
+	limiter        *auth.Limiter
+	clientIPHeader string
 }
 
 // Options configure a Server.
 type Options struct {
-	// Policy decides which testimony names are shown. Defaults to privacy.Default.
+	// Policy decides which testimony names the signed-in admin sees. Everyone
+	// else always gets privacy.Default. Defaults to privacy.Default.
 	Policy privacy.Policy
 	Logger *slog.Logger
 	// UI overrides the embedded app (tests, or serving a dev build from disk).
@@ -61,12 +68,20 @@ type Options struct {
 	// empty.
 	DataDir string
 	DBPath  string
+	// AdminPassword turns on admin sign-in. Without it nobody can sign in,
+	// so crawls, review and the Status page are unavailable.
+	AdminPassword *auth.Hash
+	// ClientIPHeader names a header, such as X-Forwarded-For, that a proxy
+	// in front of the server sets to the client's address. It is used to
+	// limit sign-in attempts per client. Empty uses the connection address.
+	ClientIPHeader string
 }
 
 // New returns a Server reading from st.
 func New(st *store.Store, opt Options) *Server {
 	s := &Server{store: st, policy: opt.Policy, log: opt.Logger, ui: opt.UI, crawls: opt.Crawls,
-		hosts: map[string]bool{"localhost": true}, build: opt.Build, started: time.Now(), dataDir: opt.DataDir, dbPath: opt.DBPath}
+		hosts: map[string]bool{"localhost": true}, build: opt.Build, started: time.Now(), dataDir: opt.DataDir, dbPath: opt.DBPath,
+		password: opt.AdminPassword, sessions: auth.NewSessions(SessionTTL), limiter: auth.NewLimiter(), clientIPHeader: opt.ClientIPHeader}
 	if s.build.GoVersion == "" {
 		s.build = ReadBuildInfo(s.build.Version)
 	}
@@ -101,25 +116,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/insights", s.insights)
 	mux.HandleFunc("GET /api/meetings", s.listMeetings)
 	mux.HandleFunc("GET /api/meetings/{date}/{body}", s.getMeeting)
-	mux.HandleFunc("GET /api/links", s.listLinks)
-	mux.HandleFunc("POST /api/links/{id}", s.decideLink)
-	mux.HandleFunc("GET /api/issues", s.listIssues)
-	mux.HandleFunc("POST /api/issues", s.createIssue)
+	mux.HandleFunc("GET /api/links", s.listLinks) // non-approved links need admin
+	mux.HandleFunc("POST /api/links/{id}", s.adminOnly(s.decideLink))
+	mux.HandleFunc("GET /api/issues", s.listIssues) // non-approved issues need admin
+	mux.HandleFunc("POST /api/issues", s.adminOnly(s.createIssue))
 	mux.HandleFunc("GET /api/issues/{slug}", s.getIssue)
-	mux.HandleFunc("POST /api/issues/{id}", s.changeIssue)
-	mux.HandleFunc("POST /api/issues/{id}/documents", s.changeIssueMember)
-	mux.HandleFunc("POST /api/issues/{id}/merge", s.mergeIssue)
-	mux.HandleFunc("POST /api/issues/{id}/delete", s.deleteIssue)
+	mux.HandleFunc("POST /api/issues/{id}", s.adminOnly(s.changeIssue))
+	mux.HandleFunc("POST /api/issues/{id}/documents", s.adminOnly(s.changeIssueMember))
+	mux.HandleFunc("POST /api/issues/{id}/merge", s.adminOnly(s.mergeIssue))
+	mux.HandleFunc("POST /api/issues/{id}/delete", s.adminOnly(s.deleteIssue))
 	mux.HandleFunc("GET /api/config", s.config)
-	mux.HandleFunc("GET /api/crawls", s.listCrawls)
-	mux.HandleFunc("POST /api/crawls", s.startCrawl)
-	mux.HandleFunc("GET /api/crawls/{id}", s.getCrawl)
-	mux.HandleFunc("POST /api/crawls/{id}/cancel", s.cancelCrawl)
-	mux.HandleFunc("GET /api/crawls/{id}/events", s.crawlEvents)
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("GET /api/crawls", s.adminOnly(s.listCrawls))
+	mux.HandleFunc("POST /api/crawls", s.adminOnly(s.startCrawl))
+	mux.HandleFunc("GET /api/crawls/{id}", s.adminOnly(s.getCrawl))
+	mux.HandleFunc("POST /api/crawls/{id}/cancel", s.adminOnly(s.cancelCrawl))
+	mux.HandleFunc("GET /api/crawls/{id}/events", s.adminOnly(s.crawlEvents))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
 	})
-	mux.HandleFunc("GET /api/status", s.status)
+	mux.HandleFunc("GET /api/status", s.adminOnly(s.status))
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("/", s.app)
 	return s.logRequests(securityHeaders(s.guardWrites(mux)))
