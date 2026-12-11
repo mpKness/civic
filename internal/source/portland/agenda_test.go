@@ -128,16 +128,49 @@ func TestParseCommitteeAgenda(t *testing.T) {
 }
 
 func TestAgendaBody(t *testing.T) {
-	for in, want := range map[string]string{
-		"December 9-10, 2026 Council agenda":                                     "City Council",
-		"September 30-October 1, 2026 Council agenda":                            "City Council",
-		"December 10, 2026 Finance and Governance Committee of the Whole agenda": "Finance and Governance Committee of the Whole",
-		"December 8, 2026 Public Works Committee agenda":                         "Public Works Committee",
-		"City Council": "",
+	type want struct {
+		name      string
+		cancelled bool
+	}
+	// Title shapes seen across every council and committee agenda list.
+	for in, w := range map[string]want{
+		"December 9-10, 2026 Council agenda":                                     {"City Council", false},
+		"September 30-October 1, 2026 Council agenda":                            {"City Council", false},
+		"December 10, 2026 Finance and Governance Committee of the Whole agenda": {"Finance and Governance Committee of the Whole", false},
+		"December 8, 2026 Public Works Committee agenda":                         {"Public Works Committee", false},
+		"November 10, 2026 Public Works Committee agenda - CANCELLED":            {"Public Works Committee", true},
+		"July 21, 2026 Community and Public Safety Committee agenda (Cancelled)": {"Community and Public Safety Committee", true},
+		"October 13, 2026, Public Works Committee agenda":                        {"Public Works Committee", false},
+		"October 21, 2026 Finance and Governance Committee of the Whole":         {"Finance and Governance Committee of the Whole", false},
+		"June 10-11, 2026 Council agenda (regular and special meetings)":         {"City Council", false},
+		"March 11, 2026 Council Agenda":                                          {"City Council", false},
+		"November 5, 2025 Council Agenda - Cancelled":                            {"City Council", true},
+		"July 16-17, 2025 Council Agenda (Special and Regular Meeting)":          {"City Council", false},
+		"City Council":                        {"", false},
+		"December 8, 2026 agenda (Cancelled)": {"", true},
 	} {
-		if got := agendaBody(in); got != want {
-			t.Errorf("agendaBody(%q) = %q, want %q", in, got, want)
+		name, cancelled := agendaBody(in)
+		if name != w.name || cancelled != w.cancelled {
+			t.Errorf("agendaBody(%q) = %q, %v; want %q, %v", in, name, cancelled, w.name, w.cancelled)
 		}
+	}
+}
+
+// A cancelled agenda still lists its items, but its session has no status;
+// the title is the only sign, so the session is marked cancelled.
+func TestParseCancelledAgenda(t *testing.T) {
+	rec := model.SourceRecord{URL: "https://www.portland.gov/council/agenda/public-works-committee/2026/11/10"}
+	res, err := ParseAgenda(rec, readFixture(t, "agenda-public-works-2026-11-10-cancelled.html"), source.DiscoverQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := res.Agendas[0]
+	if g.BodyName != "Public Works Committee" || len(g.Sessions) != 1 {
+		t.Fatalf("agenda = %q, %d sessions", g.BodyName, len(g.Sessions))
+	}
+	s := g.Sessions[0]
+	if s.Status != "Cancelled" || s.Meeting.Date.String() != "2026-11-10" || len(s.Items) == 0 {
+		t.Errorf("session: status %q date %s items %d", s.Status, s.Meeting.Date, len(s.Items))
 	}
 }
 

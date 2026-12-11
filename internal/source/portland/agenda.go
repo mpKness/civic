@@ -29,7 +29,12 @@ const AgendaHomeURL = BaseURL + "/council/agenda"
 var (
 	agendaPath      = regexp.MustCompile(`^/council/agenda(?:/([a-z0-9-]+))?/(\d{4})/(\d{1,2})/(\d{1,2})$`)
 	agendaIndexPath = regexp.MustCompile(`^/council/agenda(?:/all|/[a-z0-9-]*committee[a-z0-9-]*)?$`)
-	agendaTitle     = regexp.MustCompile(`^.*?\d{4}\s+(.+?)\s+agenda$`)
+	agendaTitle     = regexp.MustCompile(`^.*?\d{4},?\s+(.+)$`)
+	// A note after the body name: "(Cancelled)", "(Special Meeting)",
+	// " - CANCELLED".
+	agendaTitleNote = regexp.MustCompile(`(?:\s*\(([^()]*)\)|\s+[-–—]\s+([^-–—]+))$`)
+	agendaWord      = regexp.MustCompile(`(?i)(?:^|\s+)agenda$`)
+	cancelledWord   = regexp.MustCompile(`(?i)\bcancell?ed\b`)
 )
 
 // classifyAgenda reports the kind of a path under /council/agenda.
@@ -176,7 +181,8 @@ func ParseAgenda(rec model.SourceRecord, body []byte, q source.DiscoverQuery) (*
 	if err != nil {
 		return nil, fmt.Errorf("portland: parse agenda: %w", err)
 	}
-	g := model.AgendaGraph{URL: pageURL, BodyName: agendaBody(text(doc.Find("h1.page-title").First()))}
+	bodyName, cancelled := agendaBody(text(doc.Find("h1.page-title").First()))
+	g := model.AgendaGraph{URL: pageURL, BodyName: bodyName}
 	if g.BodyName == "" {
 		return nil, fmt.Errorf("portland: agenda %s: no title naming the body", pageURL)
 	}
@@ -193,6 +199,11 @@ func ParseAgenda(rec model.SourceRecord, body []byte, q source.DiscoverQuery) (*
 			sess.Meeting.Date = urlDate
 		}
 		sess.Status = text(s.Find(".field--name-field-session-status .field__item").First())
+		if sess.Status == "" && cancelled {
+			// A cancelled meeting's sessions carry no status; only the
+			// title says so. Without one it would show as upcoming.
+			sess.Status = "Cancelled"
+		}
 		section := ""
 		s.Find("h3, .relation--type-agenda-item").Each(func(_ int, n *goquery.Selection) {
 			if goquery.NodeName(n) == "h3" {
@@ -244,16 +255,32 @@ func parseAgendaItem(n *goquery.Selection) model.AgendaItem {
 
 // agendaBody turns "December 9-10, 2026 Council agenda" into "City Council"
 // and "December 8, 2026 Public Works Committee agenda" into "Public Works
-// Committee", matching the body names on document pages.
-func agendaBody(title string) string {
-	m := agendaTitle.FindStringSubmatch(title)
+// Committee", matching the body names on document pages. Titles vary: a
+// comma after the year, "Agenda" capitalized, no "agenda" at all (some
+// Committee of the Whole agendas), or a trailing note such as
+// "(Special Meeting)", "(Cancelled)" or " - CANCELLED". It reports whether
+// a note says the meeting was cancelled.
+func agendaBody(title string) (name string, cancelled bool) {
+	m := agendaTitle.FindStringSubmatch(strings.TrimSpace(title))
 	if m == nil {
-		return ""
+		return "", false
 	}
-	if m[1] == "Council" {
-		return CouncilName
+	name = m[1]
+	for {
+		n := agendaTitleNote.FindStringSubmatchIndex(name)
+		if n == nil {
+			break
+		}
+		if cancelledWord.MatchString(name[n[0]:]) {
+			cancelled = true
+		}
+		name = name[:n[0]]
 	}
-	return m[1]
+	name = strings.TrimSpace(agendaWord.ReplaceAllString(name, ""))
+	if strings.EqualFold(name, "Council") {
+		return CouncilName, cancelled
+	}
+	return name, cancelled
 }
 
 // sessionTime reads a session's <time>. Its text is Portland local time
