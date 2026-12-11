@@ -33,6 +33,12 @@ type Server struct {
 	ui     fs.FS
 	crawls *crawljob.Manager
 	hosts  map[string]bool
+
+	build   BuildInfo
+	started time.Time
+	dataDir string
+	dbPath  string
+	disk    diskCache
 }
 
 // Options configure a Server.
@@ -49,12 +55,21 @@ type Options struct {
 	// addresses) that may send requests which change things. This blocks
 	// DNS-rebinding attacks from web pages open in the same browser.
 	AllowedHosts []string
+	// Build is shown on the status page.
+	Build BuildInfo
+	// DataDir and DBPath let the status page measure storage. Either may be
+	// empty.
+	DataDir string
+	DBPath  string
 }
 
 // New returns a Server reading from st.
 func New(st *store.Store, opt Options) *Server {
 	s := &Server{store: st, policy: opt.Policy, log: opt.Logger, ui: opt.UI, crawls: opt.Crawls,
-		hosts: map[string]bool{"localhost": true}}
+		hosts: map[string]bool{"localhost": true}, build: opt.Build, started: time.Now(), dataDir: opt.DataDir, dbPath: opt.DBPath}
+	if s.build.GoVersion == "" {
+		s.build = ReadBuildInfo(s.build.Version)
+	}
 	for _, h := range opt.AllowedHosts {
 		s.hosts[strings.ToLower(h)] = true
 	}
@@ -104,10 +119,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
 	})
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write([]byte("ok\n"))
-	})
+	mux.HandleFunc("GET /api/status", s.status)
+	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("/", s.app)
 	return s.logRequests(securityHeaders(s.guardWrites(mux)))
 }

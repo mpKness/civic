@@ -31,7 +31,7 @@ func (a *app) serve(ctx context.Context, args []string) error {
 	if *showPrivate {
 		policy = privacy.ShowAll{}
 	}
-	opts := web.Options{Policy: policy, Logger: a.log}
+	opts := web.Options{Policy: policy, Logger: a.log, Build: web.ReadBuildInfo(version), DataDir: a.dataDir, DBPath: a.dbPath}
 	for _, h := range strings.Split(*allowHosts, ",") {
 		if h = strings.TrimSpace(h); h != "" {
 			opts.AllowedHosts = append(opts.AllowedHosts, h)

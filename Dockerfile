@@ -16,7 +16,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=ui /src/internal/web/dist/ internal/web/dist/
-RUN CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags="-s -w" -o /out/civic ./cmd/civic \
+# Shown by `civic version` and on the Status page. .git is not copied into
+# the build, so pass it in: --build-arg CIVIC_VERSION=$(git describe --always --dirty)
+ARG CIVIC_VERSION=dev
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags="-s -w -X main.version=${CIVIC_VERSION}" -o /out/civic ./cmd/civic \
  && mkdir -p /out/data
 
 # Minimal runtime: CA certificates and tzdata, no shell, non-root user (uid 65532).

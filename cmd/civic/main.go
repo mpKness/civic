@@ -7,6 +7,7 @@
 //	civic show <doc-number>           print a document with its full history
 //	civic reparse                     re-run parsers over stored pages (offline)
 //	civic serve --addr :8080           serve the web UI and JSON API
+//	civic version                     print the build version
 package main
 
 import (
@@ -28,6 +29,7 @@ import (
 	"github.com/mpKness/civic/internal/source"
 	"github.com/mpKness/civic/internal/source/portland"
 	"github.com/mpKness/civic/internal/store"
+	"github.com/mpKness/civic/internal/web"
 )
 
 const usage = `civic: follow local government records
@@ -42,17 +44,23 @@ Usage:
   civic [global flags] reparse [--adapter ID]
   civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
   civic [global flags] serve [--addr :8080] [--read-only] [--allow-host names] [--show-private]
+  civic version
 
 Global flags:
 `
 
+// version is set at link time: go build -ldflags "-X main.version=v1.2.3".
+var version string
+
 // app holds what every subcommand needs.
 type app struct {
-	store  *store.Store
-	raw    *rawstore.Store
-	ingest *ingest.Ingester
-	out    io.Writer
-	log    *slog.Logger
+	dataDir string
+	dbPath  string
+	store   *store.Store
+	raw     *rawstore.Store
+	ingest  *ingest.Ingester
+	out     io.Writer
+	log     *slog.Logger
 }
 
 func main() {
@@ -87,6 +95,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	switch global.Arg(0) {
 	case "help", "-h", "--help":
 		global.Usage()
+		return nil
+	case "version", "--version":
+		printVersion(stdout)
 		return nil
 	case "fetch", "crawl", "catalog", "links", "issues", "show", "reparse", "serve", "names":
 	default:
@@ -129,7 +140,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	in := ingest.New(st, raw, f, reg, log)
 	in.Classifier = cls
-	a := &app{store: st, raw: raw, ingest: in, out: stdout, log: log}
+	a := &app{dataDir: *dataDir, dbPath: *dbPath, store: st, raw: raw, ingest: in, out: stdout, log: log}
 
 	cmd, rest := global.Arg(0), global.Args()[1:]
 	switch cmd {
@@ -160,4 +171,25 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func printVersion(w io.Writer) {
+	b := web.ReadBuildInfo(version)
+	v := b.Version
+	if v == "" {
+		v = "dev"
+	}
+	fmt.Fprintf(w, "civic %s", v)
+	if b.Commit != "" {
+		c := b.Commit
+		if len(c) > 12 {
+			c = c[:12]
+		}
+		fmt.Fprintf(w, " (commit %s", c)
+		if b.Modified {
+			fmt.Fprint(w, ", modified")
+		}
+		fmt.Fprint(w, ")")
+	}
+	fmt.Fprintf(w, " %s\n", b.GoVersion)
 }

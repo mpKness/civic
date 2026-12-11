@@ -210,6 +210,8 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `GET /api/meetings/{date}/{body}`: the documents heard at a meeting, with their motions and roll calls
 - `GET /api/facets`: statuses and document types present, for filters
 - `GET /api/config`: `{"readOnly": bool}`
+- `GET /api/status`: build, uptime, crawl health, record counts, pending reviews, storage use and a list of things needing attention (`"status": "ok"` or `"attention"`)
+- `GET /healthz` (outside `/api`): `ok` with 200 when the database answers, 503 when it doesn't; point the container host's health check here
 - `GET /api/crawls`: the running crawl, if any, and recent history
 - `POST /api/crawls` with `{"since":"2026-11-01","until":"","limit":0,"testimony":true,"files":false,"refresh":false}`: start a crawl (409 if one is running)
 - `GET /api/crawls/{id}`: one crawl; `POST /api/crawls/{id}/cancel`: stop it
@@ -226,7 +228,8 @@ The image is a static binary on distroless (about 22 MB), runs as a non-root
 user, and keeps its database and raw pages in the `/data` volume.
 
 ```sh
-docker build -t civic .
+docker build --build-arg CIVIC_VERSION=$(git describe --always --dirty) -t civic .
+docker run --rm civic version
 docker run --rm -v civic-data:/data civic fetch https://www.portland.gov/council/documents/ordinance/title-17-bulk-fuel-terminal-capacity-reduction-regulations
 docker run --rm -v civic-data:/data civic show 2026-312
 docker run --rm -v civic-data:/data -e CIVIC_USER_AGENT="civic/0.1 (+https://your-contact-url)" civic crawl --since 2026-01-01
