@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/mpKness/civic/internal/model"
 	"github.com/mpKness/civic/internal/store"
@@ -31,29 +32,66 @@ type meetingSummaryJSON struct {
 	AgendaURL string `json:"agendaUrl,omitempty"`
 	Items     int    `json:"items"`
 	RollCalls int    `json:"rollCalls"`
+	// From the agenda, when it has been fetched.
+	AgendaItems int    `json:"agendaItems"`
+	StartsAt    string `json:"startsAt,omitempty"` // RFC 3339
+	Status      string `json:"status,omitempty"`
+	// With ?preview=N: the first N agenda items.
+	Preview []previewItemJSON `json:"preview,omitempty"`
+}
+
+type previewItemJSON struct {
+	Document string `json:"document,omitempty"` // stored document's number, for a link
+	Number   string `json:"number,omitempty"`   // document number as the agenda gives it
+	DocType  string `json:"docType,omitempty"`
+	Title    string `json:"title"`
+	Section  string `json:"section,omitempty"`
 }
 
 type meetingJSON struct {
 	meetingSummaryJSON
-	Others []meetingSummaryJSON `json:"others"` // other bodies' meetings on the same date
-	Agenda []meetingItemJSON    `json:"agenda"`
+	Others   []meetingSummaryJSON `json:"others"` // other bodies' meetings on the same date
+	Agenda   []meetingItemJSON    `json:"agenda"`
+	Ordered  bool                 `json:"ordered"` // agenda is in the source's own order
+	Sessions []sessionJSON        `json:"sessions"`
+}
+
+type sessionJSON struct {
+	StartsAt string `json:"startsAt,omitempty"`
+	Status   string `json:"status,omitempty"`
 }
 
 type meetingItemJSON struct {
-	Document   string    `json:"document"`
-	DocType    string    `json:"docType"`
-	Title      string    `json:"title"`
-	ShortTitle string    `json:"shortTitle,omitempty"`
-	Status     string    `json:"status"`
-	StatusRaw  string    `json:"statusRaw"`
-	Event      eventJSON `json:"event"`
+	Document       string     `json:"document,omitempty"` // stored document's number; empty if not fetched
+	DocumentNumber string     `json:"documentNumber,omitempty"`
+	SourceURL      string     `json:"sourceUrl,omitempty"` // the document on the source site
+	DocType        string     `json:"docType,omitempty"`
+	Title          string     `json:"title"`
+	ShortTitle     string     `json:"shortTitle,omitempty"`
+	Status         string     `json:"status,omitempty"`
+	StatusRaw      string     `json:"statusRaw,omitempty"`
+	Number         string     `json:"number,omitempty"` // agenda item number
+	Section        string     `json:"section,omitempty"`
+	Session        int        `json:"session"` // index into sessions
+	TimeRequested  string     `json:"timeRequested,omitempty"`
+	Note           string     `json:"note,omitempty"`
+	Disposition    string     `json:"disposition,omitempty"`
+	Event          *eventJSON `json:"event,omitempty"`
 }
 
 func meetingSummary(m store.MeetingSummary) meetingSummaryJSON {
 	return meetingSummaryJSON{
 		Date: m.Date.String(), Body: m.BodyName, BodySlug: m.BodySlug, Path: meetingPath(m.Date, m.BodySlug),
 		AgendaURL: agendaURL(m.AgendaURL), Items: m.Items, RollCalls: m.RollCalls,
+		AgendaItems: m.AgendaItems, StartsAt: rfc3339(m.StartsAt), Status: m.Status,
 	}
+}
+
+func rfc3339(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +114,19 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "offset must be 0 or more")
 		return
 	}
+	switch q.Get("order") {
+	case "", "desc":
+	case "asc":
+		f.Ascending = true
+	default:
+		s.badRequest(w, "order must be asc or desc")
+		return
+	}
+	preview, err := optInt(q.Get("preview"), 0)
+	if err != nil || preview < 0 || preview > 50 {
+		s.badRequest(w, "preview must be 0 to 50")
+		return
+	}
 	ms, more, err := s.store.ListMeetings(r.Context(), f)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -88,7 +139,25 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := meetingListJSON{Meetings: []meetingSummaryJSON{}, Bodies: []bodyJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
 	for _, m := range ms {
-		out.Meetings = append(out.Meetings, meetingSummary(m))
+		sum := meetingSummary(m)
+		if preview > 0 && m.AgendaItems > 0 {
+			entries, err := s.store.MeetingAgenda(r.Context(), m.Date, m.BodyID)
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			for _, e := range entries {
+				if len(sum.Preview) == preview {
+					break
+				}
+				if e.Item.DocumentURL == "" {
+					continue // procedural items: approvals, updates
+				}
+				sum.Preview = append(sum.Preview, previewItemJSON{Document: e.DocExternalID, Number: e.Item.DocumentNumber,
+					DocType: e.Item.DocType, Title: e.Item.Title, Section: e.Item.Section})
+			}
+		}
+		out.Meetings = append(out.Meetings, sum)
 	}
 	for _, b := range bodies {
 		out.Bodies = append(out.Bodies, bodyJSON{Name: b.Name, Slug: b.Slug})
@@ -156,29 +225,106 @@ func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) {
 			out.Others = append(out.Others, meetingSummary(o))
 		}
 	}
+	agenda, err := s.store.MeetingAgenda(ctx, date, m.BodyID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out.Sessions = []sessionJSON{}
 	graphs := map[model.ID]*model.DocumentGraph{}
+	load := func(id model.ID) (*model.DocumentGraph, error) {
+		if g, ok := graphs[id]; ok {
+			return g, nil
+		}
+		g, err := s.store.LoadDocument(ctx, id)
+		graphs[id] = g
+		return g, err
+	}
+	// The documents' own histories hold the votes; an agenda item finds its
+	// event by the item ID the history links to, else by document.
+	used := map[model.ID]bool{}
+	events := map[model.ID]model.EventGraph{}
 	for _, it := range items {
-		g, ok := graphs[it.DocumentID]
-		if !ok {
-			if g, err = s.store.LoadDocument(ctx, it.DocumentID); err != nil {
+		g, err := load(it.DocumentID)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		for _, e := range g.Events {
+			if e.Event.ID == it.EventID {
+				events[it.EventID] = e
+			}
+		}
+	}
+	findEvent := func(docID model.ID, itemRef string) (model.EventGraph, bool) {
+		var fallback model.ID
+		for _, it := range items {
+			if it.DocumentID != docID || used[it.EventID] {
+				continue
+			}
+			if itemRef != "" && events[it.EventID].Event.AgendaItemRef == itemRef {
+				fallback = it.EventID
+				break
+			}
+			if fallback == 0 {
+				fallback = it.EventID
+			}
+		}
+		if fallback == 0 {
+			return model.EventGraph{}, false
+		}
+		used[fallback] = true
+		return events[fallback], true
+	}
+	session := -1
+	var lastStart string
+	for i, e := range agenda {
+		if st := rfc3339(e.StartsAt); i == 0 || st != lastStart {
+			session++
+			lastStart = st
+			out.Sessions = append(out.Sessions, sessionJSON{StartsAt: st, Status: e.SessionStatus})
+		}
+		it := meetingItemJSON{
+			DocumentNumber: e.Item.DocumentNumber, SourceURL: e.Item.DocumentURL, DocType: e.Item.DocType, Title: e.Item.Title,
+			Number: e.Item.Number, Section: e.Item.Section, Session: session, TimeRequested: e.Item.TimeRequested,
+			Note: e.Item.Note, Disposition: e.Item.Disposition,
+		}
+		if e.DocumentID != 0 {
+			g, err := load(e.DocumentID)
+			if err != nil {
 				s.serverError(w, r, err)
 				return
 			}
-			graphs[it.DocumentID] = g
-		}
-		for _, e := range g.Events {
-			if e.Event.ID != it.EventID {
-				continue
-			}
 			d := g.Document
-			out.Agenda = append(out.Agenda, meetingItemJSON{
-				Document: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
-				Status: string(d.Status), StatusRaw: d.StatusRaw, Event: eventView(e, names, bodies),
-			})
+			it.Document, it.DocType, it.Title, it.ShortTitle = d.ExternalID, d.DocType, d.Title, d.ShortTitle
+			it.Status, it.StatusRaw = string(d.Status), d.StatusRaw
+			if ev, ok := findEvent(e.DocumentID, e.Item.ExternalID); ok {
+				v := eventView(ev, names, bodies)
+				it.Event = &v
+			}
 		}
+		out.Agenda = append(out.Agenda, it)
 	}
-	sort.SliceStable(out.Agenda, func(i, j int) bool {
-		return agendaRank(out.Agenda[i].Event.AgendaKind) < agendaRank(out.Agenda[j].Event.AgendaKind)
+	out.Ordered = len(agenda) > 0
+	// Documents heard but not on the fetched agenda (or no agenda fetched):
+	// grouped by section, by document number within each.
+	var rest []meetingItemJSON
+	for _, it := range items {
+		if used[it.EventID] {
+			continue
+		}
+		g, _ := load(it.DocumentID)
+		e := events[it.EventID]
+		d := g.Document
+		v := eventView(e, names, bodies)
+		rest = append(rest, meetingItemJSON{
+			Document: d.ExternalID, DocumentNumber: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
+			Status: string(d.Status), StatusRaw: d.StatusRaw, Section: e.Event.AgendaKind, Session: max(session, 0), Event: &v,
+		})
+	}
+	sort.SliceStable(rest, func(i, j int) bool {
+		return agendaRank(rest[i].Section) < agendaRank(rest[j].Section)
 	})
+	out.Agenda = append(out.Agenda, rest...)
 	writeJSON(w, http.StatusOK, out)
 }
