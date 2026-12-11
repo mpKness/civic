@@ -122,7 +122,7 @@
         {split ? 'Unanimous votes are left out, since everyone agrees on them.' : 'Most votes are unanimous, so most pairs score high here.'}
         {#if summary(coverage.data)}{summary(coverage.data)}{coverage.data.gaps.length ? `, except ${joinRanges(coverage.data.gaps)}` : ''}.{/if}
       </p>
-      <div class="mt-3 grid gap-6 lg:grid-cols-[auto_minmax(0,1fr)]">
+      <div class="mt-3 grid gap-6 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <AlignmentGrid data={insights} {split} />
         <div>
           <h3 class="label">On the winning side of split votes</h3>

@@ -30,15 +30,16 @@
   }
 </script>
 
-<div>
+<div class="min-w-0">
 <div class="overflow-x-auto">
   <table class="table-fixed border-separate border-spacing-0.5 text-xs tabular-nums">
     <thead>
       <tr>
-        <th></th>
+        <th class="sticky left-0 z-10 bg-white dark:bg-slate-900"></th>
         {#each rows as col (col.slug)}
-          <th scope="col" class="relative h-24 w-10 min-w-10 font-medium text-slate-600 dark:text-slate-400">
-            <span class="absolute bottom-1 left-1/2 origin-bottom-left -rotate-45 whitespace-nowrap {col.slug === highlight ? 'font-semibold text-slate-900 dark:text-white' : ''}">{col.short}</span>
+          <th scope="col" class="w-10 min-w-10 pb-1 align-bottom font-medium text-slate-600 dark:text-slate-400">
+            <!-- Vertical text stays inside its own column, so it can't spill past the grid. -->
+            <span class="mx-auto block rotate-180 whitespace-nowrap [writing-mode:vertical-rl] {col.slug === highlight ? 'font-semibold text-slate-900 dark:text-white' : ''}">{col.short}</span>
           </th>
         {/each}
       </tr>
@@ -46,7 +47,7 @@
     <tbody>
       {#each rows as row, r (row.slug)}
         <tr class={r > 0 && rows[r - 1].district !== row.district ? 'border-t' : ''}>
-          <th scope="row" class="pr-2 text-left font-medium whitespace-nowrap {row.slug === highlight ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}">
+          <th scope="row" class="sticky left-0 z-10 bg-white pr-2 text-left dark:bg-slate-900 font-medium whitespace-nowrap {row.slug === highlight ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}">
             <a href="/councilors/{row.slug}" class="text-inherit">{row.short}</a>
             <span class="ml-1 text-slate-400 dark:text-slate-500">{row.district ? `D${row.district}` : ''}</span>
           </th>
@@ -67,5 +68,5 @@
     </tbody>
   </table>
 </div>
-<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Darker means they voted alike more often; 50% or less is lightest. Gray numbers rest on fewer than {FEW} shared votes. Hover a cell for the counts. Anyone with fewer than {FEW} yes or no votes in this range, such as the mayor, who votes only to break ties, isn't shown.</p>
+<p class="mt-2 max-w-2xl text-xs text-slate-500 dark:text-slate-400">Darker means they voted alike more often; 50% or less is lightest. Gray numbers rest on fewer than {FEW} shared votes. Hover a cell for the counts. Anyone with fewer than {FEW} yes or no votes in this range, such as the mayor, who votes only to break ties, isn't shown.</p>
 </div>
