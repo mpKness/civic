@@ -5,6 +5,7 @@
 #   scripts/run-local.sh              pull, build, serve
 #   scripts/run-local.sh --reparse    also re-run the parsers over stored pages first
 #   scripts/run-local.sh --setup      reparse and rebuild the catalog first (about 15 minutes)
+#   scripts/run-local.sh --set-password   choose a new admin password
 #
 # Run with --help for every option.
 set -euo pipefail
@@ -19,7 +20,13 @@ Usage: scripts/run-local.sh [options]
   --no-pull     skip `git pull`
   --no-build    skip `docker build`
   --port N      serve on 127.0.0.1:N instead of 8080
+  --set-password  choose a new admin password before serving
   -h, --help    show this help
+
+Admin sign-in: the first run asks for an admin password and keeps only its
+hash, in .civic-admin-hash (ignored by git). Sign in from the "Admin sign-in"
+link at the bottom of any page to use Crawls, Review and Status. If
+CIVIC_ADMIN_PASSWORD_HASH is set in your environment, it is used instead.
 
 Stop the server with Ctrl-C. If a crawl is running in the app, let it finish
 or stop it before running with --reparse or --catalog.
@@ -31,6 +38,7 @@ catalog=false
 pull=true
 build=true
 port=8080
+set_password=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,6 +51,7 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "--port needs a number" >&2; exit 2; }
       port="$2"; shift ;;
     --port=*) port="${1#--port=}" ;;
+    --set-password) set_password=true ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -91,5 +100,43 @@ if $catalog; then
   civic catalog
 fi
 
+# Admin password: keep only its hash, never the password itself.
+hash_file=.civic-admin-hash
+choose_password() {
+  local pw pw2
+  if [ ! -t 0 ]; then
+    echo "Not running in a terminal, so no admin password can be asked for; run scripts/run-local.sh --set-password." >&2
+    return 1
+  fi
+  step "Choose the admin password (at least 12 characters; it isn't shown or stored, only its hash)"
+  while :; do
+    read -rsp "Admin password: " pw; echo
+    read -rsp "Again: " pw2; echo
+    if [ "$pw" != "$pw2" ]; then echo "They don't match. Try again." >&2; continue; fi
+    if [ "${#pw}" -lt 12 ]; then echo "Use at least 12 characters." >&2; continue; fi
+    break
+  done
+  local hash
+  hash=$(printf '%s\n' "$pw" | docker run --rm -i "$image" hash-password 2>/dev/null) || { echo "civic hash-password failed" >&2; return 1; }
+  (umask 077; printf '%s\n' "$hash" > "$hash_file")
+  echo "Saved the password hash in $hash_file."
+}
+
+admin_hash="${CIVIC_ADMIN_PASSWORD_HASH:-}"
+if [ -z "$admin_hash" ]; then
+  if $set_password || [ ! -s "$hash_file" ]; then
+    choose_password || true
+  fi
+  if [ -s "$hash_file" ]; then
+    admin_hash=$(cat "$hash_file")
+  fi
+fi
+serve_env=("${env_args[@]}")
+if [ -n "$admin_hash" ]; then
+  serve_env+=(-e "CIVIC_ADMIN_PASSWORD_HASH=$admin_hash")
+else
+  echo "No admin password set: Crawls, Review and Status will be unavailable." >&2
+fi
+
 step "civic serve on http://localhost:$port (Ctrl-C to stop)"
-exec docker run --rm -p "127.0.0.1:$port:8080" -v "$volume:/data" "${env_args[@]}" "$image" serve
+exec docker run --rm -p "127.0.0.1:$port:8080" -v "$volume:/data" "${serve_env[@]}" "$image" serve

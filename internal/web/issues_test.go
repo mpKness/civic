@@ -18,7 +18,7 @@ func TestIssuesAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	h := New(st, Options{UI: testUI, Crawls: m}).Handler()
+	h := newAdmin(t, st, Options{UI: testUI, Crawls: m})
 
 	if w := post(t, h, "/api/issues", `{"title":"Thing policy","documents":["2026-1"]}`, nil); w.Code != 403 {
 		t.Errorf("unguarded create: %d", w.Code)
@@ -87,7 +87,7 @@ func TestIssuesAPI(t *testing.T) {
 		t.Errorf("merged issue still there: %v", err)
 	}
 
-	ro := New(st, Options{UI: testUI}).Handler()
+	ro := newAdmin(t, st, Options{UI: testUI})
 	if w := post(t, ro, "/api/issues", `{"title":"X","documents":[]}`, civic); w.Code != 403 {
 		t.Errorf("read-only create: %d", w.Code)
 	}

@@ -45,6 +45,12 @@ scripts/run-local.sh --setup      # reparse and build the catalog first (about 1
 `--help` lists the rest (`--no-pull`, `--no-build`, `--port N`). Stop a running
 crawl before using `--reparse` or `--setup`.
 
+The first time, the script asks you to choose an admin password (typed
+twice, hidden) and keeps only its hash, in `.civic-admin-hash` in the
+repository folder (ignored by git). Sign in with it from the "Admin sign-in"
+link at the bottom of any page. To change it, run
+`scripts/run-local.sh --set-password`.
+
 ### 2b. Or run with Go
 
 Needs Go 1.24 or newer (`go version`).
@@ -140,7 +146,12 @@ docker run --rm -p 127.0.0.1:8080:8080 -v civic-data:/data civic serve   # Docke
 civic serve                                                             # Go (after building the UI, see below)
 ```
 
-Then open http://localhost:8080. The Documents page lists everything in the
+Then open http://localhost:8080. Everyone can read Documents, Issues,
+Meetings and Councilors without signing in. Crawls, Review and Status are
+for the admin: set an admin password (see [Admin sign-in](#admin-sign-in))
+and sign in from the link at the bottom of any page.
+
+The Documents page lists everything in the
 database with search and filters; click a document for its full history,
 roll calls, amendments, files and testimony summary. Names of private
 individuals in testimony are withheld, as in `civic show`.
@@ -199,9 +210,9 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 `civic serve` answers JSON under `/api`:
 
 - `GET /api/documents?q=&status=&type=&since=&until=&limit=&offset=`: list, most recent activity first
-- `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files, testimony (names filtered by the privacy policy), its approved and suggested links, and the references in its text (stored, listed, unmatched or code)
-- `GET /api/links?status=suggested|approved|rejected|all&limit=&offset=`: links between documents, best suggestions first, with counts by status
-- `GET /api/issues?status=suggested|approved|all`: issues with their documents and date range; `GET /api/issues/{slug}` adds a timeline of every document's history
+- `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files, testimony (names filtered by the privacy policy), its approved links (and suggested ones for the admin), and the references in its text (stored, listed, unmatched or code)
+- `GET /api/links?status=suggested|approved|rejected|all&limit=&offset=`: links between documents, best suggestions first, with counts by status (anything but `approved` needs the admin)
+- `GET /api/issues?status=suggested|approved|all`: issues with their documents and date range; `GET /api/issues/{slug}` adds a timeline of every document's history. Signed out, only approved issues and their approved documents are returned
 - `POST /api/issues` with `{"title":"...","documents":["2026-311"]}`: make an approved issue; `POST /api/issues/{id}` with `{"status":"approved"|"rejected","title":"...","summary":"..."}`: decide, rename or summarize; `POST /api/issues/{id}/documents` with `{"number":"2026-312","status":"approved"|"rejected"}`: add, approve or remove a document; `POST /api/issues/{id}/merge` with `{"from":12}`; `POST /api/issues/{id}/delete`
 - `POST /api/links/{id}` with `{"status":"approved","kind":"companion"}`: approve, reject (or `suggested` to undo) a link, optionally changing its type (cites, amends, replaces, repeals, related, companion)
 - `GET /api/councilors`: everyone in the roster, with seat, term and number of recorded votes
@@ -209,13 +220,18 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `GET /api/meetings?body=&since=&until=&limit=&offset=`: meetings (one body on one date), newest first
 - `GET /api/meetings/{date}/{body}`: the documents heard at a meeting, with their motions and roll calls
 - `GET /api/facets`: statuses and document types present, for filters
-- `GET /api/config`: `{"readOnly": bool}`
+- `GET /api/config`: `{"readOnly": bool, "serverReadOnly": bool, "admin": bool, "loginEnabled": bool}` (`readOnly` is true when signed out)
+- `POST /api/login` with `{"password":"..."}`: sign in as admin (sets the session cookie; 401 for a wrong password, 429 with `Retry-After` after too many tries); `POST /api/logout`: sign out
 - `GET /api/status`: build, uptime, crawl health, record counts, pending reviews, storage use and a list of things needing attention (`"status": "ok"` or `"attention"`)
 - `GET /healthz` (outside `/api`): `ok` with 200 when the database answers, 503 when it doesn't; point the container host's health check here
 - `GET /api/crawls`: the running crawl, if any, and recent history
 - `POST /api/crawls` with `{"since":"2026-11-01","until":"","limit":0,"testimony":true,"files":false,"refresh":false}`: start a crawl (409 if one is running)
 - `GET /api/crawls/{id}`: one crawl; `POST /api/crawls/{id}/cancel`: stop it
 - `GET /api/crawls/{id}/events`: live progress as server-sent events (`page` events, then `done`)
+
+Marked admin: every `POST` except login and logout, `GET /api/status`,
+every `/api/crawls` endpoint, and suggested links and issues. They answer 401
+without an admin session (403 when no admin password is set).
 
 Requests that change things must send the header `X-Civic: 1`, must be
 same-origin, and must be addressed to localhost, a loopback address, or a
@@ -238,13 +254,44 @@ docker run --rm -v civic-data:/data -e CIVIC_USER_AGENT="civic/0.1 (+https://you
 Or with Compose: `docker compose run --rm civic crawl --since 2026-01-01`, and
 `docker compose up web` for the UI on http://localhost:8080.
 
-`civic serve` has no login yet, and anyone who can reach it can start crawls.
-The image sets `CIVIC_ADDR=:8080`; publish the port only on localhost (as
-above) until authentication is added. To expose a view-only copy, run
-`civic serve --read-only` (or set `CIVIC_READ_ONLY=1`), which turns off the
-crawl controls. If you put the UI behind your own authenticating proxy under
-another host name, list it with `--allow-host civic.example.org`
-(or `CIVIC_ALLOW_HOSTS`).
+The image sets `CIVIC_ADDR=:8080`. To run it under a host name other than
+localhost, list that name with `--allow-host civic.example.org` (or
+`CIVIC_ALLOW_HOSTS`), or the admin controls refuse changes. To turn off every
+control that changes data, even for the admin, run `civic serve --read-only`
+(or set `CIVIC_READ_ONLY=1`).
+
+### Admin sign-in
+
+The public reads everything without an account. One admin, who knows the
+password, can also start and stop crawls, decide suggested links and Issues,
+and see the Status page. The API enforces this, not just the UI.
+
+Make a hash of the password and give it to `civic serve` as
+`CIVIC_ADMIN_PASSWORD_HASH`:
+
+```sh
+docker run --rm -i civic hash-password     # type the password, then Enter (at least 12 characters)
+# pbkdf2-sha256:600000:...:...
+docker run --rm -p 127.0.0.1:8080:8080 -v civic-data:/data \
+  -e CIVIC_ADMIN_PASSWORD_HASH='pbkdf2-sha256:600000:...:...' civic serve
+```
+
+The hash has no `$` signs, so it can go into a `.env` file, Compose file or
+your host's secret settings as is. Keep it secret anyway. For quick local
+runs, `CIVIC_ADMIN_PASSWORD` takes the password itself (civic warns about it).
+With neither set, nobody can sign in and the admin pages are unavailable.
+
+- Signing in sets an `HttpOnly`, `SameSite=Strict` cookie, marked `Secure`
+  when the request came over HTTPS (directly or with
+  `X-Forwarded-Proto: https` from your proxy). A sign-in lasts 30 days.
+  Sessions live in memory, so restarting the server signs you out.
+- Each client gets 5 sign-in attempts per 15 minutes, and all clients
+  together about 10 a minute. Behind a proxy every request seems to come
+  from the proxy, so pass `--client-ip-header X-Forwarded-For` (or
+  `CIVIC_CLIENT_IP_HEADER`, or your host's header such as `Fly-Client-IP`)
+  only when that proxy sets the header.
+- `serve --show-private` only shows withheld testimony names to the signed-in
+  admin; everyone else still gets them withheld.
 
 `crawl` is a batch job: run it on a schedule (a cron job, Kubernetes CronJob,
 Cloud Run job, ECS scheduled task) against the same persistent volume. SQLite
@@ -260,6 +307,7 @@ civic crawl --since 2026-01-01
 civic reparse                # re-run parsers over stored pages, no network
 civic names                  # testimony names and how each is shown publicly
 civic serve                  # web UI on http://127.0.0.1:8080 (--addr :8080 to listen on all interfaces, --read-only to turn off crawl controls)
+civic hash-password          # hash the admin password for CIVIC_ADMIN_PASSWORD_HASH
 ```
 
 Everything goes in `./data` (override with `--data` or `CIVIC_DATA`):
@@ -267,8 +315,8 @@ Everything goes in `./data` (override with `--data` or `CIVIC_DATA`):
 
 `crawl` options: `--until`, `--no-testimony`, `--with-files` (downloads PDFs,
 some are 70 MB), `--refresh`, `--limit N`. `show --show-private` and
-`serve --show-private` display testimony names that are withheld by default;
-never use `serve --show-private` on a server others can reach.
+`serve --show-private` display testimony names that are withheld by default
+(in the web UI, only to the signed-in admin).
 
 ## Scraping politely
 

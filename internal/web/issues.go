@@ -47,10 +47,15 @@ type timelineJSON struct {
 	Meeting   string `json:"meeting,omitempty"` // UI path of the meeting page
 }
 
-func issueView(v store.IssueView) issueJSON {
+// issueView shows v. Documents only suggested for it are left out unless
+// the viewer is the admin.
+func issueView(v store.IssueView, admin bool) issueJSON {
 	out := issueJSON{ID: v.ID, Slug: v.Slug, Title: v.Title, Summary: v.Summary, Status: v.Status, Origin: v.Origin,
 		Evidence: v.Evidence, FirstDate: v.FirstDate.String(), LastDate: v.LastDate.String(), Documents: []issueMemberJSON{}}
 	for _, m := range v.Members {
+		if m.Status != store.IssueApproved && !admin {
+			continue
+		}
 		out.Documents = append(out.Documents, issueMemberJSON{Number: m.Number, Title: m.Title, DocType: m.DocType, Status: m.Status,
 			Evidence: m.Evidence, FirstDate: m.FirstDate.String(), LastDate: m.LastDate.String()})
 	}
@@ -58,8 +63,19 @@ func issueView(v store.IssueView) issueJSON {
 }
 
 // GET /api/issues?status=suggested|approved|all
+//
+// Without a status the admin gets suggested and approved issues, and
+// everyone else approved ones only.
 func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
+	admin := s.isAdmin(r)
 	status := r.URL.Query().Get("status")
+	if !admin {
+		if status != "" && status != store.IssueApproved {
+			s.needAdmin(w)
+			return
+		}
+		status = store.IssueApproved
+	}
 	switch status {
 	case "all":
 		status = ""
@@ -77,7 +93,7 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 		Issues []issueJSON `json:"issues"`
 	}{Issues: []issueJSON{}}
 	for _, v := range is {
-		out.Issues = append(out.Issues, issueView(v))
+		out.Issues = append(out.Issues, issueView(v, admin))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -93,6 +109,10 @@ func (s *Server) getIssue(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if v.Status != store.IssueApproved && !s.isAdmin(r) {
+		writeError(w, http.StatusNotFound, "no such issue")
+		return
+	}
 	s.writeIssue(w, r, v)
 }
 
@@ -102,9 +122,17 @@ func (s *Server) writeIssue(w http.ResponseWriter, r *http.Request, v *store.Iss
 		s.serverError(w, r, err)
 		return
 	}
-	out := issueView(*v)
+	admin := s.isAdmin(r)
+	out := issueView(*v, admin)
+	shown := map[string]bool{}
+	for _, d := range out.Documents {
+		shown[d.Number] = true
+	}
 	out.Timeline = []timelineJSON{}
 	for _, t := range tl {
+		if !shown[t.Number] {
+			continue // a document only suggested for this issue
+		}
 		e := timelineJSON{Date: t.Date.String(), Number: t.Number, Title: t.Title, Body: t.Body, Action: t.Action, ActionRaw: t.ActionRaw}
 		if !t.MeetingDate.IsZero() && t.BodySlug != "" {
 			e.Meeting = "/meetings/" + t.MeetingDate.String() + "/" + t.BodySlug
@@ -173,6 +201,10 @@ func (s *Server) issueResult(w http.ResponseWriter, r *http.Request, id model.ID
 	v, err := s.store.IssueBySlug(r.Context(), strconv.FormatInt(id, 10))
 	if err != nil {
 		s.serverError(w, r, err)
+		return
+	}
+	if v.Status != store.IssueApproved && !s.isAdmin(r) {
+		writeError(w, http.StatusNotFound, "no such issue")
 		return
 	}
 	s.writeIssue(w, r, v)

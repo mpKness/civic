@@ -167,7 +167,7 @@ func TestPrivateNamesNeverSent(t *testing.T) {
 	if !strings.Contains(body, "Neighbors United") || !strings.Contains(body, `"private":{"total":2`) {
 		t.Errorf("expected organization and private count in %s", body)
 	}
-	body = get(t, New(st, Options{UI: testUI, Policy: privacy.ShowAll{}}).Handler(), "GET", "/api/documents/2026-1").Body.String()
+	body = get(t, newAdmin(t, st, Options{UI: testUI, Policy: privacy.ShowAll{}}), "GET", "/api/documents/2026-1").Body.String()
 	if !strings.Contains(body, "Jane Private") {
 		t.Error("ShowAll should include names")
 	}

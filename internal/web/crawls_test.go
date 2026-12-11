@@ -59,7 +59,7 @@ func TestCrawlLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	h := New(st, Options{UI: testUI, Crawls: m}).Handler()
+	h := newAdmin(t, st, Options{UI: testUI, Crawls: m})
 
 	if body := get(t, h, "GET", "/api/config").Body.String(); !strings.Contains(body, `"readOnly":false`) {
 		t.Errorf("config = %s", body)
@@ -146,7 +146,7 @@ func TestWriteGuard(t *testing.T) {
 	st := testStore(t)
 	m, _ := crawljob.New(&stepCrawler{step: make(chan struct{})}, st)
 	defer m.Close()
-	h := New(st, Options{UI: testUI, Crawls: m, AllowedHosts: []string{"civic.example.org"}}).Handler()
+	h := newAdmin(t, st, Options{UI: testUI, Crawls: m, AllowedHosts: []string{"civic.example.org"}})
 	const body = `{"since":"2026-13-01"}` // invalid on purpose: getting past the guard yields 400
 	cases := []struct {
 		name string
@@ -171,7 +171,7 @@ func TestWriteGuard(t *testing.T) {
 }
 
 func TestReadOnly(t *testing.T) {
-	h := New(testStore(t), Options{UI: testUI}).Handler()
+	h := newAdmin(t, testStore(t), Options{UI: testUI})
 	if body := get(t, h, "GET", "/api/config").Body.String(); !strings.Contains(body, `"readOnly":true`) {
 		t.Errorf("config = %s", body)
 	}

@@ -68,6 +68,10 @@ func (s *Server) listLinks(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "status must be suggested, approved, rejected or all")
 		return
 	}
+	if status != store.LinkApproved && !s.isAdmin(r) {
+		s.needAdmin(w)
+		return
+	}
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	if limit <= 0 || limit > 200 {
@@ -135,16 +139,17 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, linkView(ls[0]))
 }
 
-// documentLinks returns a document's approved and suggested links, for the
-// document page.
+// documentLinks returns a document's links for the document page: approved
+// ones for everyone, and suggested ones too for the admin.
 func (s *Server) documentLinks(r *http.Request, docID model.ID) ([]linkJSON, error) {
+	admin := s.isAdmin(r)
 	ls, err := s.store.Links(r.Context(), store.LinkFilter{Document: docID})
 	if err != nil {
 		return nil, err
 	}
 	out := []linkJSON{}
 	for _, l := range ls {
-		if l.Status != store.LinkRejected {
+		if l.Status == store.LinkApproved || (admin && l.Status == store.LinkSuggested) {
 			out = append(out, linkView(l))
 		}
 	}

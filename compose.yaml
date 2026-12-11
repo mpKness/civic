@@ -16,6 +16,10 @@ services:
     image: civic:dev
     build: .
     command: ["serve"]
+    environment:
+      # Admin sign-in: put the output of `civic hash-password` in .env as
+      # CIVIC_ADMIN_PASSWORD_HASH=pbkdf2-sha256:... (unset = no admin).
+      CIVIC_ADMIN_PASSWORD_HASH: ${CIVIC_ADMIN_PASSWORD_HASH:-}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

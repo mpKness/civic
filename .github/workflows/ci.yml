@@ -52,9 +52,12 @@ jobs:
           docker run --rm civic:ci help
           docker run --rm civic:ci version | grep -q "${{ github.sha }}"
           docker run --rm -v civic-ci:/data civic:ci reparse
-          docker run -d --name web -p 8080:8080 -v civic-ci:/data civic:ci serve
+          docker run -d --name web -p 8080:8080 -v civic-ci:/data -e CIVIC_ADMIN_PASSWORD=ci-admin-password civic:ci serve
           for i in $(seq 1 20); do curl -fs http://localhost:8080/healthz && break; sleep 1; done
           curl -fs http://localhost:8080/ | grep -q '<div id="app">'
           curl -fs http://localhost:8080/api/documents | grep -q '"documents"'
-          curl -fs http://localhost:8080/api/status | grep -q '"status"'
+          # Status is admin only: refused signed out, served after signing in.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/status)" = 401
+          curl -fs -c jar -H 'X-Civic: 1' -H 'Content-Type: application/json' -d '{"password":"ci-admin-password"}' http://localhost:8080/api/login | grep -q '"admin":true'
+          curl -fs -b jar http://localhost:8080/api/status | grep -q '"status"'
           docker rm -f web

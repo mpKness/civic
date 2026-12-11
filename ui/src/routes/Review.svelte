@@ -67,7 +67,7 @@
   civic suggests issues and links between documents after every crawl. Nothing is shown on a document until you approve it, and a rejected
   suggestion isn't made again.
 </p>
-{#if config.readOnly}
+{#if config.serverReadOnly}
   <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">This server is read-only, so suggestions can't be decided here.</p>
 {/if}
 

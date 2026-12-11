@@ -8,7 +8,8 @@
   let suggested = $state(0);
   let error = $state(null);
 
-  getJSON('/api/issues', { status: 'all' })
+  // The admin also gets suggested issues; everyone else approved ones.
+  getJSON('/api/issues')
     .then((d) => {
       issues = d.issues.filter((i) => i.status === 'approved');
       suggested = d.issues.length - issues.length;
