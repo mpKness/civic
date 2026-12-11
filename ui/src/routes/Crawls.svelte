@@ -155,7 +155,7 @@
 <div>
   <h1 class="text-2xl font-semibold tracking-tight">Crawls</h1>
   <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
-    Fetch new and updated documents from portland.gov. Requests are spaced a couple of seconds apart, so a week of documents takes a few minutes.
+    Fetch new and updated documents and agendas from portland.gov. Requests are spaced a couple of seconds apart, so a week of documents takes a few minutes.
   </p>
 </div>
 
@@ -188,8 +188,8 @@
         </button>
       {/if}
     </div>
-    <dl class="grid grid-cols-3 divide-x divide-y divide-slate-100 sm:grid-cols-6 sm:divide-y-0 dark:divide-slate-800">
-      {#each [['Documents', active.counts.documents], ['Testimony', active.counts.testimony], ['Index pages', active.counts.indexPages], ['From cache', active.counts.fromCache], ['Errors', active.counts.errors], ['Queued', active.queued]] as [label, value] (label)}
+    <dl class="grid grid-cols-4 divide-x divide-y divide-slate-100 sm:grid-cols-7 sm:divide-y-0 dark:divide-slate-800">
+      {#each [['Documents', active.counts.documents], ['Agendas', active.counts.agendas], ['Testimony', active.counts.testimony], ['Index pages', active.counts.indexPages], ['From cache', active.counts.fromCache], ['Errors', active.counts.errors], ['Queued', active.queued]] as [label, value] (label)}
         <div class="px-4 py-3">
           <dt class="label">{label}</dt>
           <dd class="mt-1 text-xl font-semibold tabular-nums {label === 'Errors' && value > 0 ? 'text-rose-700 dark:text-rose-400' : ''}">{value ?? 0}</dd>
@@ -281,6 +281,7 @@
             </span>
             <span class="flex gap-4 text-xs text-slate-600 tabular-nums dark:text-slate-300">
               <span><b class="font-semibold">{r.counts.documents}</b> docs</span>
+              <span><b class="font-semibold">{r.counts.agendas ?? 0}</b> agendas</span>
               <span><b class="font-semibold">{r.counts.testimony}</b> testimony</span>
               <span class={r.counts.errors ? 'text-rose-700 dark:text-rose-400' : ''}><b class="font-semibold">{r.counts.errors}</b> errors</span>
             </span>

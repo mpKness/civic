@@ -24,3 +24,4 @@ CREATE INDEX agenda_item_meeting ON agenda_item(meeting_id, seq);
 CREATE INDEX agenda_item_url ON agenda_item(agenda_url);
 CREATE INDEX agenda_item_document ON agenda_item(document_number);
 CREATE INDEX document_canonical_url ON document(canonical_url);
+ALTER TABLE crawl_run ADD COLUMN agendas INTEGER NOT NULL DEFAULT 0;

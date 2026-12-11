@@ -46,3 +46,16 @@ export function duration(start, end) {
   if (m) return `${m}m ${sec}s`;
   return `${sec}s`;
 }
+
+// formatClock shows an RFC 3339 timestamp as a Portland wall-clock time,
+// e.g. "9:30 AM": meetings happen in Portland whatever the viewer's zone.
+export function formatClock(s) {
+  if (!s) return '';
+  return new Date(s).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' });
+}
+
+// formatWeekday shows an RFC 3339 timestamp's Portland weekday, e.g. "Wednesday".
+export function formatWeekday(s) {
+  if (!s) return '';
+  return new Date(s).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Los_Angeles' });
+}

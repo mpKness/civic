@@ -100,3 +100,15 @@ func TestMeetingAgendaOrder(t *testing.T) {
 		t.Errorf("bad order: %d", w.Code)
 	}
 }
+
+func TestMeetingPreviewWithoutAgenda(t *testing.T) {
+	h := New(testStore(t), Options{UI: testUI}).Handler()
+	w := get(t, h, "GET", "/api/meetings?order=asc&preview=3")
+	var ml meetingListJSON
+	if err := json.Unmarshal(w.Body.Bytes(), &ml); err != nil {
+		t.Fatal(err)
+	}
+	if len(ml.Meetings) != 1 || len(ml.Meetings[0].Preview) != 1 || ml.Meetings[0].Preview[0].Document != "2026-1" {
+		t.Errorf("meetings = %+v", ml.Meetings)
+	}
+}

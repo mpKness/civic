@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { getJSON } from '../lib/api.js';
   import { route, navigate } from '../lib/router.svelte.js';
-  import { formatDate, today } from '../lib/format.js';
+  import { formatDate, formatClock, human, today } from '../lib/format.js';
 
   const PAGE = 50;
   const todayStr = today();
@@ -17,6 +17,12 @@
   let loading = $state(true);
   let error = $state('');
   let seq = 0;
+
+  // Upcoming meetings with agendas, soonest first, shown above the list.
+  let upcoming = $state([]);
+  getJSON('/api/meetings', { since: todayStr, order: 'asc', preview: 5, limit: 12 })
+    .then((r) => (upcoming = r.meetings.filter((m) => (m.agendaItems > 0 || m.items > 0) && !m.status)))
+    .catch(() => {});
 
   let filters = $derived({ body, since, until });
   let filtered = $derived(Object.values(filters).some(Boolean));
@@ -59,7 +65,47 @@
 </script>
 
 <h1 class="text-2xl font-semibold tracking-tight">Meetings</h1>
-<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Council and committee meetings where documents were heard, newest first.</p>
+<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Council and committee meetings, newest first. Agendas are published about a week ahead.</p>
+
+{#if upcoming.length && !filtered}
+  <section class="mt-5">
+    <h2 class="label">Coming up</h2>
+    <ul class="mt-2 grid gap-3 md:grid-cols-2">
+      {#each upcoming as m (m.path)}
+        <li class="card flex flex-col p-4">
+          <a href={m.path} class="group text-inherit hover:no-underline">
+            <p class="text-xs font-medium text-sky-700 dark:text-sky-400">{formatDate(m.date)}{m.startsAt ? `, ${formatClock(m.startsAt)}` : ''}</p>
+            <p class="font-semibold text-slate-800 group-hover:text-sky-700 dark:text-slate-200 dark:group-hover:text-sky-400">{m.body}</p>
+          </a>
+          {#if !m.agendaItems}
+            <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Agenda not published yet. Documents scheduled so far:</p>
+          {/if}
+          {#if m.preview?.length}
+            <ul class="mt-2 space-y-1.5 text-sm">
+              {#each m.preview as p, i (i)}
+                <li class="flex gap-2">
+                  <span class="mt-0.5 shrink-0 font-mono text-xs text-slate-500 dark:text-slate-400" title={human(p.docType)}>{p.number}</span>
+                  {#if p.document}
+                    <a href="/documents/{encodeURIComponent(p.document)}" class="line-clamp-1 text-slate-700 dark:text-slate-300">{p.title}</a>
+                  {:else}
+                    <span class="line-clamp-1 text-slate-700 dark:text-slate-300">{p.title}</span>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <a href={m.path} class="mt-auto pt-3 text-xs font-medium">
+            {#if !m.agendaItems}
+              {m.items > (m.preview?.length ?? 0) ? `See all ${m.items} scheduled documents →` : 'See the meeting →'}
+            {:else}
+              {m.agendaItems > (m.preview?.length ?? 0) ? `See all ${m.agendaItems} agenda items →` : 'See the agenda →'}
+            {/if}
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
 
 <div class="card mt-5 grid grid-cols-2 gap-3 p-4 lg:grid-cols-[2fr_1fr_1fr]">
   <label class="col-span-2 lg:col-span-1">
@@ -88,7 +134,7 @@
       <button class="mt-3 text-sm font-medium text-sky-700 hover:underline dark:text-sky-400" onclick={() => (body = since = until = '')}>Clear filters</button>
     {:else}
       <p class="font-medium">No meetings yet.</p>
-      <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">Meetings come from document histories. Run a crawl to fill the database.</p>
+      <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">Meetings come from agendas and document histories. Run a crawl to fill the database.</p>
     {/if}
   </div>
 {:else}
@@ -105,7 +151,11 @@
               <a href={m.path} class="group -mx-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 rounded-md px-2 py-1.5 text-inherit hover:bg-slate-50 hover:no-underline dark:hover:bg-slate-800/50">
                 <span class="font-medium text-slate-800 group-hover:text-sky-700 dark:text-slate-200 dark:group-hover:text-sky-400">{m.body}</span>
                 <span class="text-xs text-slate-500 dark:text-slate-400">
-                  {m.items} {m.items === 1 ? 'document' : 'documents'}{m.rollCalls ? ` · ${m.rollCalls} roll ${m.rollCalls === 1 ? 'call' : 'calls'}` : ''}
+                  {#if m.items === 0 && m.agendaItems > 0}
+                    {m.agendaItems} agenda {m.agendaItems === 1 ? 'item' : 'items'}
+                  {:else}
+                    {m.items} {m.items === 1 ? 'document' : 'documents'}{m.rollCalls ? ` · ${m.rollCalls} roll ${m.rollCalls === 1 ? 'call' : 'calls'}` : ''}
+                  {/if}
                 </span>
               </a>
             </li>
@@ -120,5 +170,5 @@
       <button class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800" onclick={() => load(filters, meetings.length)}>Load more</button>
     </div>
   {/if}
-  <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">Only meetings where a document in the database was heard are listed; agendas themselves aren't fetched.</p>
+  <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">Meetings come from fetched agendas and from the histories of documents in the database.</p>
 {/if}

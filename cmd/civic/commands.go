@@ -92,14 +92,15 @@ func (a *app) crawl(ctx context.Context, args []string) error {
 	}
 	if stats != nil {
 		run.IndexPages, run.Documents, run.TestimonyItems = stats.IndexPages, stats.Documents, stats.Testimony
+		run.Agendas = stats.Agendas
 		run.FilesFetched, run.FromCache, run.Errors, run.Unresolved = stats.Files, stats.FromCache, stats.Errors, stats.Unresolved
 	}
 	if ferr := a.store.FinishCrawlRun(context.WithoutCancel(ctx), &run); ferr != nil {
 		a.log.Warn("could not record crawl run", "err", ferr)
 	}
 	if stats != nil {
-		fmt.Fprintf(a.out, "crawl since %s: %d index pages, %d documents, %d testimony items, %d files (%d from cache) in %s\n",
-			q.Since, stats.IndexPages, stats.Documents, stats.Testimony, stats.Files, stats.FromCache, time.Since(start).Round(time.Second))
+		fmt.Fprintf(a.out, "crawl since %s: %d index pages, %d documents, %d agendas, %d testimony items, %d files (%d from cache) in %s\n",
+			q.Since, stats.IndexPages, stats.Documents, stats.Agendas, stats.Testimony, stats.Files, stats.FromCache, time.Since(start).Round(time.Second))
 		for _, e := range stats.Errors {
 			fmt.Fprintln(a.out, "  error:", e)
 		}

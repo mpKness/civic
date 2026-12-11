@@ -45,7 +45,8 @@ Every fact row carries `source_record_id` (the raw page it was parsed from). Ext
 | **Person** | id, display_name, sort_name | Elected officials and staff who move or vote. |
 | **PersonAlias** | person_id, body_id, alias, valid_from, valid_to | "Green" within Portland City Council, 2025 onward. Votes resolve through this. |
 | **Membership** | person_id, body_id, role, district, start, end | Who sat on which body, when. Seeded from a small roster file. |
-| **Meeting** | id, body_id, starts_at, kind (regular, special, work session), agenda_url, external_id | Created from document history rows now, from agenda pages later. |
+| **Meeting** | id, body_id, starts_at, kind (regular, special, work session), agenda_url, external_id, status | Created from document history rows and from agenda pages (one row per agenda session, external_id = the session's id). |
+| **AgendaItem** | id, meeting_id, agenda_url, external_id, seq, number, section, document_url, document_number, title, doc_type, time_requested, note, disposition | One item of a fetched agenda, in agenda order. Names its document by number/URL so upcoming items show before the document is fetched; replaced whole when the agenda is refetched. |
 | **Document** | id, jurisdiction_id, adapter_id, external_id, doc_type, title, status, status_raw, introduced_by_text, introduced_by_person_id, department, canonical_url | `status` is a small normalized enum; `status_raw` keeps the city's wording. |
 | **DocumentIdentifier** | document_id, scheme, value | `document_number=2026-312`, `ordinance_number=192251`; later `bill=HB 2001`. |
 | **DocumentEvent** | id, document_id, meeting_id, body_id, occurred_on, seq, agenda_item_ref, action, action_raw, notes_raw | One row in "Document history". `action` enum (introduced, continued, amended, passed_to_second_reading, passed, failed, referred, withdrawn, other) plus the raw text. |

@@ -140,6 +140,27 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 	out := meetingListJSON{Meetings: []meetingSummaryJSON{}, Bodies: []bodyJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
 	for _, m := range ms {
 		sum := meetingSummary(m)
+		if preview > 0 && m.AgendaItems == 0 && m.Items > 0 {
+			// No agenda yet: preview the documents scheduled for the meeting.
+			items, err := s.store.MeetingItems(r.Context(), m.Date, m.BodyID)
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			for _, it := range items {
+				if len(sum.Preview) == preview {
+					break
+				}
+				g, err := s.store.LoadDocument(r.Context(), it.DocumentID)
+				if err != nil {
+					s.serverError(w, r, err)
+					return
+				}
+				d := g.Document
+				sum.Preview = append(sum.Preview, previewItemJSON{Document: d.ExternalID, Number: d.ExternalID, DocType: d.DocType,
+					Title: firstNonEmpty(d.ShortTitle, d.Title), Section: it.AgendaKind})
+			}
+		}
 		if preview > 0 && m.AgendaItems > 0 {
 			entries, err := s.store.MeetingAgenda(r.Context(), m.Date, m.BodyID)
 			if err != nil {
@@ -327,4 +348,13 @@ func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) {
 	})
 	out.Agenda = append(out.Agenda, rest...)
 	writeJSON(w, http.StatusOK, out)
+}
+
+func firstNonEmpty(ss ...string) string {
+	for _, s := range ss {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }
