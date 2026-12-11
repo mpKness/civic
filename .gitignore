@@ -2,3 +2,4 @@ data/
 /civic
 *.db
 *.db-*
+.civic-admin-hash
