@@ -12,7 +12,8 @@
   import Issue from './routes/Issue.svelte';
   import Review from './routes/Review.svelte';
   import Status from './routes/Status.svelte';
-  import './lib/config.svelte.js';
+  import Login from './routes/Login.svelte';
+  import { config, signOut } from './lib/config.svelte.js';
   import CoverageBar from './lib/CoverageBar.svelte';
   import { refreshCoverage } from './lib/coverage.svelte.js';
 
@@ -35,11 +36,41 @@
     if (is) return { view: 'issue', slug: decodeURIComponent(is[1]) };
     if (p === '/review') return { view: 'review' };
     if (p === '/status') return { view: 'status' };
+    if (p === '/login') return { view: 'login' };
     if (p === '/councilors') return { view: 'councilors' };
     const c = p.match(/^\/councilors\/([^/]+)$/);
     if (c) return { view: 'councilor', slug: decodeURIComponent(c[1]) };
     return { view: 'notfound' };
   });
+
+  // Pages only the signed-in admin can use. The API refuses them too; the
+  // UI just hides them from everyone else.
+  const adminViews = { review: 'Review', crawls: 'Crawls', status: 'Status' };
+  let needsSignIn = $derived(page.view in adminViews && config.loaded && !config.admin);
+
+  let nav = $derived([
+    ['/documents', 'Documents', page.view.startsWith('document')],
+    ['/issues', 'Issues', page.view.startsWith('issue')],
+    ['/meetings', 'Meetings', page.view.startsWith('meeting')],
+    ['/councilors', 'Councilors', page.view.startsWith('councilor')],
+    ...(config.admin
+      ? [
+          ['/review', 'Review', page.view === 'review'],
+          ['/crawls', 'Crawls', page.view === 'crawls'],
+          ['/status', 'Status', page.view === 'status'],
+        ]
+      : []),
+  ]);
+
+  let signingOut = $state(false);
+  async function doSignOut() {
+    signingOut = true;
+    try {
+      await signOut();
+    } catch {
+      signingOut = false;
+    }
+  }
 </script>
 
 <div class="min-h-screen">
@@ -53,7 +84,7 @@
         <span class="hidden sm:inline">civic</span>
       </a>
       <nav class="-mr-4 flex min-w-0 gap-0.5 overflow-x-auto pr-4 text-sm sm:mr-0 sm:gap-1 sm:pr-0">
-        {#each [['/documents', 'Documents', page.view.startsWith('document')], ['/issues', 'Issues', page.view.startsWith('issue')], ['/meetings', 'Meetings', page.view.startsWith('meeting')], ['/councilors', 'Councilors', page.view.startsWith('councilor')], ['/review', 'Review', page.view === 'review'], ['/crawls', 'Crawls', page.view === 'crawls'], ['/status', 'Status', page.view === 'status']] as [href, label, current] (href)}
+        {#each nav as [href, label, current] (href)}
           <a
             {href}
             aria-current={current ? 'page' : undefined}
@@ -64,12 +95,21 @@
         {/each}
       </nav>
       <span class="ml-auto hidden text-sm text-slate-500 lg:block dark:text-slate-400">Portland City Council</span>
+      {#if config.admin}
+        <button class="ml-auto shrink-0 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 lg:ml-0 dark:text-slate-300 dark:hover:bg-slate-800" onclick={doSignOut} disabled={signingOut} title="Signed in as admin">
+          Sign out
+        </button>
+      {/if}
     </div>
   </header>
   <CoverageBar />
 
   <main class="mx-auto max-w-6xl px-4 py-6 sm:py-8">
-    {#if page.view === 'documents'}
+    {#if needsSignIn}
+      <Login next={route.path + (route.query.size ? '?' + route.query : '')} heading={adminViews[page.view] + ' is for the admin'} />
+    {:else if page.view === 'login'}
+      <Login next={route.query.get('next') ?? '/documents'} />
+    {:else if page.view === 'documents'}
       <Documents />
     {:else if page.view === 'document'}
       {#key page.number}
@@ -105,4 +145,10 @@
       <NotFound />
     {/if}
   </main>
+
+  {#if config.loaded && config.loginEnabled && !config.admin && page.view !== 'login' && !needsSignIn}
+    <footer class="mx-auto max-w-6xl px-4 pb-8 text-right text-xs">
+      <a class="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300" href={'/login?next=' + encodeURIComponent(route.path)}>Admin sign-in</a>
+    </footer>
+  {/if}
 </div>

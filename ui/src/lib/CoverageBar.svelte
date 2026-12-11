@@ -1,6 +1,7 @@
 <script>
   import { coverage, summary, joinRanges } from './coverage.svelte.js';
   import { formatDate } from './format.js';
+  import { config } from './config.svelte.js';
 
   let c = $derived(coverage.data);
   let text = $derived(summary(c));
@@ -17,7 +18,7 @@
       {#if c.partial.length}
         <span class="text-amber-700 dark:text-amber-400" title="A crawl of these dates stopped early or had a document limit, so some documents may be missing.">Partly crawled: {joinRanges(c.partial)}</span>
       {/if}
-      <a href="/crawls" class="ml-auto hidden sm:inline">Crawls</a>
+      {#if config.admin}<a href="/crawls" class="ml-auto hidden sm:inline">Crawls</a>{/if}
     </div>
   </div>
 {/if}

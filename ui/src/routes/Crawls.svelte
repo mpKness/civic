@@ -257,7 +257,7 @@
       <span class="text-xs text-slate-500 dark:text-slate-400">One crawl runs at a time. You can leave this page; it keeps running.</span>
     </div>
   </form>
-{:else if config.loaded && config.readOnly}
+{:else if config.loaded && config.serverReadOnly}
   <p class="mt-5 rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
     This server is read-only, so crawls can't be started here. Run <code>civic crawl</code> from the command line.
   </p>
