@@ -32,6 +32,7 @@ type CrawlRun struct {
 	Testimony  bool
 	Files      bool
 	Refresh    bool
+	Adapter    string // "" for every adapter
 
 	IndexPages     int
 	Documents      int
@@ -50,10 +51,10 @@ const maxStoredErrors = 200
 // InsertCrawlRun records a new run and sets r.ID.
 func (s *Store) InsertCrawlRun(ctx context.Context, r *CrawlRun) error {
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO crawl_run (trigger, status, started_at, since, until, doc_limit, testimony, files, refresh)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO crawl_run (trigger, status, started_at, since, until, doc_limit, testimony, files, refresh, adapter)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.Trigger, r.Status, timeStr(r.StartedAt), r.Since.String(), r.Until.String(), r.Limit,
-		boolInt(r.Testimony), boolInt(r.Files), boolInt(r.Refresh))
+		boolInt(r.Testimony), boolInt(r.Files), boolInt(r.Refresh), r.Adapter)
 	if err != nil {
 		return err
 	}
@@ -103,14 +104,14 @@ func (s *Store) MarkInterruptedCrawlRuns(ctx context.Context) (int64, error) {
 }
 
 const crawlRunCols = `id, trigger, status, started_at, finished_at, since, until, doc_limit, testimony, files, refresh,
-	index_pages, documents, agendas, testimony_items, files_fetched, from_cache, errors_json, unresolved_json, error`
+	index_pages, documents, agendas, testimony_items, files_fetched, from_cache, errors_json, unresolved_json, error, adapter`
 
 func scanCrawlRun(row interface{ Scan(...any) error }) (CrawlRun, error) {
 	var r CrawlRun
 	var started, finished, since, until, ej, uj string
 	var testimony, files, refresh int
 	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &started, &finished, &since, &until, &r.Limit, &testimony, &files, &refresh,
-		&r.IndexPages, &r.Documents, &r.Agendas, &r.TestimonyItems, &r.FilesFetched, &r.FromCache, &ej, &uj, &r.Error)
+		&r.IndexPages, &r.Documents, &r.Agendas, &r.TestimonyItems, &r.FilesFetched, &r.FromCache, &ej, &uj, &r.Error, &r.Adapter)
 	if err != nil {
 		return r, err
 	}

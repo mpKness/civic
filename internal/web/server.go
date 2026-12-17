@@ -42,6 +42,8 @@ type Server struct {
 	disk    diskCache
 	bounds  *boundaries
 
+	sources []Source
+
 	password       *auth.Hash
 	sessions       *auth.Sessions
 	limiter        *auth.Limiter
@@ -69,6 +71,8 @@ type Options struct {
 	// empty.
 	DataDir string
 	DBPath  string
+	// Sources are the adapters crawls can be limited to.
+	Sources []Source
 	// AdminPassword turns on admin sign-in. Without it nobody can sign in,
 	// so crawls, review and the Status page are unavailable.
 	AdminPassword *auth.Hash
@@ -82,7 +86,7 @@ type Options struct {
 func New(st *store.Store, opt Options) *Server {
 	s := &Server{store: st, policy: opt.Policy, log: opt.Logger, ui: opt.UI, crawls: opt.Crawls,
 		hosts: map[string]bool{"localhost": true}, build: opt.Build, started: time.Now(), dataDir: opt.DataDir, dbPath: opt.DBPath,
-		bounds: &boundaries{path: boundariesPath(opt.DataDir)}, password: opt.AdminPassword, sessions: auth.NewSessions(SessionTTL), limiter: auth.NewLimiter(), clientIPHeader: opt.ClientIPHeader}
+		bounds: &boundaries{path: boundariesPath(opt.DataDir)}, password: opt.AdminPassword, sessions: auth.NewSessions(SessionTTL), limiter: auth.NewLimiter(), clientIPHeader: opt.ClientIPHeader, sources: opt.Sources}
 	if s.build.GoVersion == "" {
 		s.build = ReadBuildInfo(s.build.Version)
 	}
@@ -112,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/documents/{number}", s.getDocument)
 	mux.HandleFunc("GET /api/facets", s.facets)
 	mux.HandleFunc("GET /api/coverage", s.coverage)
+	mux.HandleFunc("GET /api/councils", s.listCouncils)
 	mux.HandleFunc("GET /api/councilors", s.listCouncilors)
 	mux.HandleFunc("GET /api/councilors/{slug}", s.getCouncilor)
 	mux.HandleFunc("GET /api/insights", s.insights)

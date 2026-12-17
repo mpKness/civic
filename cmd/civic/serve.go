@@ -42,6 +42,9 @@ func (a *app) serve(ctx context.Context, args []string) error {
 	}
 	opts := web.Options{Policy: policy, Logger: a.log, Build: web.ReadBuildInfo(version), DataDir: a.dataDir, DBPath: a.dbPath,
 		AdminPassword: password, ClientIPHeader: *clientIPHeader}
+	for _, ad := range a.ingest.Registry.All() {
+		opts.Sources = append(opts.Sources, web.Source{ID: ad.Info().ID, Name: ad.Info().Name})
+	}
 	for _, h := range strings.Split(*allowHosts, ",") {
 		if h = strings.TrimSpace(h); h != "" {
 			opts.AllowedHosts = append(opts.AllowedHosts, h)

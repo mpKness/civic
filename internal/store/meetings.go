@@ -17,9 +17,11 @@ import (
 type MeetingFilter struct {
 	Since, Until model.Date
 	Body         string // body slug
-	Limit        int    // default 50
-	Offset       int
-	Ascending    bool // oldest first, e.g. for upcoming meetings
+	// JurisdictionID keeps one government's meetings, committees included.
+	JurisdictionID model.ID
+	Limit          int // default 50
+	Offset         int
+	Ascending      bool // oldest first, e.g. for upcoming meetings
 }
 
 // MeetingSummary is one body's meeting on one date.
@@ -78,6 +80,10 @@ func (s *Store) ListMeetings(ctx context.Context, f MeetingFilter) ([]MeetingSum
 	if f.Body != "" {
 		where = append(where, `b.slug = ?`)
 		args = append(args, f.Body)
+	}
+	if f.JurisdictionID != 0 {
+		where = append(where, `b.jurisdiction_id = ?`)
+		args = append(args, f.JurisdictionID)
 	}
 	q := meetingSelect
 	if len(where) > 0 {

@@ -35,6 +35,7 @@ type crawlRunJSON struct {
 	Testimony  bool               `json:"testimony"`
 	Files      bool               `json:"files"`
 	Refresh    bool               `json:"refresh"`
+	Adapter    string             `json:"adapter"` // "" for every source
 	Counts     ingest.CrawlCounts `json:"counts"`
 	Queued     int                `json:"queued"`
 	Errors     []string           `json:"errors"`
@@ -43,8 +44,9 @@ type crawlRunJSON struct {
 }
 
 type crawlListJSON struct {
-	Active *crawlRunJSON  `json:"active"`
-	Runs   []crawlRunJSON `json:"runs"`
+	Active  *crawlRunJSON  `json:"active"`
+	Runs    []crawlRunJSON `json:"runs"`
+	Sources []Source       `json:"sources"`
 }
 
 type startCrawlJSON struct {
@@ -54,12 +56,14 @@ type startCrawlJSON struct {
 	Testimony bool   `json:"testimony"`
 	Files     bool   `json:"files"`
 	Refresh   bool   `json:"refresh"`
+	Adapter   string `json:"adapter"`
 }
 
 func runJSON(r store.CrawlRun) crawlRunJSON {
 	out := crawlRunJSON{
 		ID: r.ID, Trigger: r.Trigger, Status: r.Status, StartedAt: stamp(r.StartedAt), FinishedAt: stamp(r.FinishedAt),
 		Since: r.Since.String(), Until: r.Until.String(), Limit: r.Limit, Testimony: r.Testimony, Files: r.Files, Refresh: r.Refresh,
+		Adapter: r.Adapter,
 		Counts: ingest.CrawlCounts{IndexPages: r.IndexPages, Documents: r.Documents, Agendas: r.Agendas, Testimony: r.TestimonyItems,
 			Files: r.FilesFetched, FromCache: r.FromCache, Errors: len(r.Errors)},
 		Errors: nonNil(r.Errors), Unresolved: r.Unresolved, Error: r.Error,
@@ -99,7 +103,7 @@ func (s *Server) listCrawls(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	out := crawlListJSON{Runs: []crawlRunJSON{}}
+	out := crawlListJSON{Runs: []crawlRunJSON{}, Sources: nonNil(s.sources)}
 	var activeID model.ID
 	if s.crawls != nil {
 		if st, ok := s.crawls.Active(); ok {
@@ -152,7 +156,11 @@ func (s *Server) startCrawl(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "invalid JSON: "+err.Error())
 		return
 	}
-	p := crawljob.Params{Limit: in.Limit, Testimony: in.Testimony, Files: in.Files, Refresh: in.Refresh}
+	p := crawljob.Params{Limit: in.Limit, Testimony: in.Testimony, Files: in.Files, Refresh: in.Refresh, Adapter: in.Adapter}
+	if !s.knownSource(p.Adapter) {
+		s.badRequest(w, "unknown source "+strconv.Quote(p.Adapter))
+		return
+	}
 	var err error
 	if p.Since, err = model.ParseDate(in.Since); err != nil {
 		s.badRequest(w, "since must be a date (YYYY-MM-DD)")

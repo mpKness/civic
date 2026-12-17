@@ -49,6 +49,15 @@ func (a *app) fetch(ctx context.Context, args []string) error {
 	return nil
 }
 
+// adapterIDs lists the registered sources, for help text.
+func (a *app) adapterIDs() string {
+	var ids []string
+	for _, ad := range a.ingest.Registry.All() {
+		ids = append(ids, ad.Info().ID)
+	}
+	return strings.Join(ids, ", ")
+}
+
 func (a *app) crawl(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("crawl", flag.ContinueOnError)
 	since := fs.String("since", "", "earliest meeting date, YYYY-MM-DD (required)")
@@ -57,11 +66,15 @@ func (a *app) crawl(ctx context.Context, args []string) error {
 	withFiles := fs.Bool("with-files", false, "also download attached PDFs (can be very large)")
 	refresh := fs.Bool("refresh", false, "refetch documents even if cached")
 	limit := fs.Int("limit", 0, "stop after this many documents")
+	adapter := fs.String("adapter", "", "only this source: "+a.adapterIDs()+" (default: all)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *since == "" {
-		return errors.New("usage: civic crawl --since YYYY-MM-DD")
+		return errors.New("usage: civic crawl --since YYYY-MM-DD [--adapter ID]")
+	}
+	if _, ok := a.ingest.Registry.ByID(*adapter); *adapter != "" && !ok {
+		return fmt.Errorf("unknown adapter %q (have %s)", *adapter, a.adapterIDs())
 	}
 	q := source.DiscoverQuery{Now: time.Now()}
 	var err error
@@ -76,11 +89,11 @@ func (a *app) crawl(ctx context.Context, args []string) error {
 	start := time.Now()
 	// Record the run so it shows in the web UI's crawl history.
 	run := store.CrawlRun{Trigger: "cli", Status: store.CrawlRunning, StartedAt: start.UTC(), Since: q.Since, Until: q.Until,
-		Limit: *limit, Testimony: !*noTestimony, Files: *withFiles, Refresh: *refresh}
+		Limit: *limit, Testimony: !*noTestimony, Files: *withFiles, Refresh: *refresh, Adapter: *adapter}
 	if err := a.store.InsertCrawlRun(ctx, &run); err != nil {
 		return err
 	}
-	stats, err := a.ingest.Crawl(ctx, q, ingest.CrawlOptions{Testimony: !*noTestimony, Files: *withFiles, Refresh: *refresh, Limit: *limit})
+	stats, err := a.ingest.Crawl(ctx, q, ingest.CrawlOptions{AdapterID: *adapter, Testimony: !*noTestimony, Files: *withFiles, Refresh: *refresh, Limit: *limit})
 	run.FinishedAt = time.Now().UTC()
 	switch {
 	case err == nil:

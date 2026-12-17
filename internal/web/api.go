@@ -174,10 +174,15 @@ type testimonyItemJSON struct {
 
 func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	council, ok := s.councilParam(w, r)
+	if !ok {
+		return
+	}
 	f := store.DocumentFilter{
-		Query:   q.Get("q"),
-		Status:  q.Get("status"),
-		DocType: q.Get("type"),
+		Query:          q.Get("q"),
+		Status:         q.Get("status"),
+		DocType:        q.Get("type"),
+		JurisdictionID: jurisdictionOf(council),
 	}
 	var err error
 	if a := q.Get("area"); a != "" {
@@ -220,7 +225,11 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) facets(w http.ResponseWriter, r *http.Request) {
-	st, types, err := s.store.DocumentFacets(r.Context())
+	council, ok := s.councilParam(w, r)
+	if !ok {
+		return
+	}
+	st, types, err := s.store.DocumentFacets(r.Context(), jurisdictionOf(council))
 	if err != nil {
 		s.serverError(w, r, err)
 		return

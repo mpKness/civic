@@ -41,7 +41,15 @@ func timeJSON(t time.Time) string {
 }
 
 func (s *Server) coverage(w http.ResponseWriter, r *http.Request) {
-	c, err := s.store.Coverage(r.Context())
+	council, ok := s.councilParam(w, r)
+	if !ok {
+		return
+	}
+	var cf store.CoverageFilter
+	if council != nil {
+		cf = store.CoverageFilter{JurisdictionID: council.Jurisdiction.ID, Adapters: council.Adapters}
+	}
+	c, err := s.store.Coverage(r.Context(), cf)
 	if err != nil {
 		s.serverError(w, r, err)
 		return

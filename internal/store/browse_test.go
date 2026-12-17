@@ -67,7 +67,7 @@ func TestListDocuments(t *testing.T) {
 		t.Errorf("page 2 = %+v more=%v", docs, more)
 	}
 
-	st, types, err := s.DocumentFacets(ctx)
+	st, types, err := s.DocumentFacets(ctx, 0)
 	must(t, err)
 	if len(st) != 2 || len(types) != 2 {
 		t.Errorf("facets = %v %v", st, types)

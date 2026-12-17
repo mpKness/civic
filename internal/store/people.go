@@ -73,8 +73,9 @@ func (s *Store) Members(ctx context.Context) ([]Member, error) {
 
 // VoteFilter narrows a person's voting record. Zero values mean "any".
 type VoteFilter struct {
-	Since, Until model.Date // meeting date
-	Query        string     // document number, identifier or title
+	Since, Until   model.Date // meeting date
+	Query          string     // document number, identifier or title
+	JurisdictionID model.ID   // documents of one government
 }
 
 func (f VoteFilter) where(dateCol string) (string, []any) {
@@ -93,6 +94,10 @@ func (f VoteFilter) where(dateCol string) (string, []any) {
 		where = append(where, `(d.external_id = ? OR d.title LIKE ? ESCAPE '\' OR d.short_title LIKE ? ESCAPE '\'
 			OR d.id IN (SELECT document_id FROM document_identifier WHERE value = ?))`)
 		args = append(args, q, like, like, q)
+	}
+	if f.JurisdictionID != 0 {
+		where = append(where, `d.jurisdiction_id = ?`)
+		args = append(args, f.JurisdictionID)
 	}
 	if len(where) == 0 {
 		return "", nil

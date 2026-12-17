@@ -96,7 +96,11 @@ func rfc3339(t time.Time) string {
 
 func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := store.MeetingFilter{Body: q.Get("body")}
+	council, ok := s.councilParam(w, r)
+	if !ok {
+		return
+	}
+	f := store.MeetingFilter{Body: q.Get("body"), JurisdictionID: jurisdictionOf(council)}
 	var err error
 	if f.Since, err = optDate(q.Get("since")); err != nil {
 		s.badRequest(w, "since: "+err.Error())
