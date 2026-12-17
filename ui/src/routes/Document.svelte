@@ -4,6 +4,8 @@
   import StatusBadge from '../lib/StatusBadge.svelte';
   import EventDetail from '../lib/EventDetail.svelte';
   import LinkReview from '../lib/LinkReview.svelte';
+  import AreaReview from '../lib/AreaReview.svelte';
+  import { areaHref, placeKindLabels } from '../lib/areas.js';
 
   let { number } = $props();
 
@@ -26,6 +28,15 @@
   function linkChanged(id, updated) {
     doc.links = updated && updated.status !== 'rejected' ? doc.links.map((l) => (l.id === id ? updated : l)) : doc.links.filter((l) => l.id !== id);
   }
+
+  function areaChanged(id, updated) {
+    doc.areas = updated.status === 'rejected' ? doc.areas.filter((a) => a.id !== id) : doc.areas.map((a) => (a.id === id ? updated : a));
+  }
+  let approvedAreas = $derived(doc ? doc.areas.filter((a) => a.status === 'approved') : []);
+  let suggestedAreas = $derived(doc ? doc.areas.filter((a) => a.status === 'suggested') : []);
+  // Specific places (addresses, streets, tax lots); named areas show above.
+  let namedPlaces = $derived(doc ? doc.places.filter((p) => ['address', 'street', 'taxlot'].includes(p.kind)) : []);
+  let showAllPlaces = $state(false);
 
   const refKind = { ordinance: 'Ordinance', resolution: 'Resolution', document: 'Document', code: 'City Code' };
   let showAllRefs = $state(false);
@@ -250,6 +261,38 @@
           <p class="mt-1 text-xs text-slate-500">Fetched {new Date(doc.fetchedAt).toLocaleString()}</p>
         {/if}
       </section>
+
+      {#if doc.areas.length || namedPlaces.length}
+        <section class="card p-5">
+          <h2 class="text-base font-semibold">Where in the city</h2>
+          {#if approvedAreas.length}
+            <ul class="mt-3 flex flex-wrap gap-1.5">
+              {#each approvedAreas as a (a.id)}
+                <li><a href={areaHref(a)} class="inline-block rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800 hover:no-underline dark:bg-sky-950 dark:text-sky-300">{a.label}</a></li>
+              {/each}
+            </ul>
+          {/if}
+          {#if suggestedAreas.length}
+            <p class="mt-3 text-xs font-medium text-amber-800 dark:text-amber-300">Suggested, not yet reviewed</p>
+            <ul class="mt-2 space-y-3">
+              {#each suggestedAreas as a (a.id)}
+                <li><AreaReview area={a} compact onchange={(u) => areaChanged(a.id, u)} /></li>
+              {/each}
+            </ul>
+          {/if}
+          {#if namedPlaces.length}
+            <p class="label mt-4">Named on the page</p>
+            <ul class="mt-1.5 space-y-1 text-sm">
+              {#each showAllPlaces ? namedPlaces : namedPlaces.slice(0, 5) as p (p.kind + p.value)}
+                <li title={p.context}><span class="text-xs text-slate-500">{placeKindLabels[p.kind] ?? p.kind}</span> {p.value}</li>
+              {/each}
+            </ul>
+            {#if namedPlaces.length > 5 && !showAllPlaces}
+              <button class="mt-1 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400" onclick={() => (showAllPlaces = true)}>Show all {namedPlaces.length}</button>
+            {/if}
+          {/if}
+        </section>
+      {/if}
 
       {#if doc.files.length}
         <section class="card p-5">

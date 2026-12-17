@@ -64,6 +64,7 @@ func (s *Store) SaveDocument(ctx context.Context, g *model.DocumentGraph) error 
 			`DELETE FROM amendment WHERE document_id = ?`,
 			`DELETE FROM document_file WHERE document_id = ?`,
 			`DELETE FROM document_reference WHERE document_id = ?`,
+			`DELETE FROM document_place WHERE document_id = ?`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, d.ID); err != nil {
 				return err
@@ -84,6 +85,15 @@ func (s *Store) SaveDocument(ctx context.Context, g *model.DocumentGraph) error 
 			r.DocumentID = d.ID
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO document_reference(document_id, kind, value, context, source_record_id) VALUES (?, ?, ?, ?, ?)`,
 				d.ID, r.Kind, r.Value, r.Context, src(r.SourceRecordID, d)); err != nil {
+				return err
+			}
+		}
+
+		for i := range g.Places {
+			p := &g.Places[i]
+			p.DocumentID = d.ID
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO document_place(document_id, kind, value, text, context, in_title, source_record_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				d.ID, p.Kind, p.Value, p.Text, p.Context, boolInt(p.InTitle), src(p.SourceRecordID, d)); err != nil {
 				return err
 			}
 		}
@@ -277,6 +287,19 @@ func (s *Store) LoadDocument(ctx context.Context, id model.ID) (*model.DocumentG
 			return err
 		}
 		g.References = append(g.References, x)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	if err := s.each(ctx, `SELECT kind, value, text, context, in_title, source_record_id FROM document_place WHERE document_id = ? ORDER BY id`, []any{id}, func(r *sql.Rows) error {
+		x := model.Place{DocumentID: id}
+		var inTitle int
+		if err := r.Scan(&x.Kind, &x.Value, &x.Text, &x.Context, &inTitle, &x.SourceRecordID); err != nil {
+			return err
+		}
+		x.InTitle = inTitle == 1
+		g.Places = append(g.Places, x)
 		return nil
 	}); err != nil {
 		return nil, err

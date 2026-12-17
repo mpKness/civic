@@ -78,6 +78,7 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 	pending := []struct{ key, q string }{
 		{"links", `SELECT count(*) FROM document_link WHERE status = 'suggested'`},
 		{"issues", `SELECT count(*) FROM issue WHERE status = 'suggested'`},
+		{"areas", `SELECT count(*) FROM document_area WHERE status = 'suggested'`},
 		// Suggested additions to Issues already approved; a suggested Issue's
 		// own documents are reviewed with it.
 		{"issueDocuments", `SELECT count(*) FROM issue_document m JOIN issue i ON i.id = m.issue_id WHERE m.status = 'suggested' AND i.status = 'approved'`},

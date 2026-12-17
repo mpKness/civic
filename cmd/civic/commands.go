@@ -124,7 +124,9 @@ func (a *app) reparse(ctx context.Context, args []string) error {
 		fmt.Fprintln(a.out, "  error:", e)
 	}
 	printUnresolvedCounts(a, stats.Unresolved)
-	return nil
+	// Places may have changed; refresh area suggestions from earlier
+	// address lookups only (reparse stays offline).
+	return a.suggestAreas(ctx, false)
 }
 
 func (a *app) show(ctx context.Context, args []string) error {

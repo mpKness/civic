@@ -5,10 +5,11 @@
   import { route, navigate } from '../lib/router.svelte.js';
   import LinkReview from '../lib/LinkReview.svelte';
   import DocRef from '../lib/DocRef.svelte';
+  import AreaReview from '../lib/AreaReview.svelte';
 
   document.title = 'Review · civic';
 
-  let tab = $derived(route.query.get('tab') === 'links' ? 'links' : 'issues');
+  let tab = $derived(['links', 'places'].includes(route.query.get('tab')) ? route.query.get('tab') : 'issues');
 
   let links = $state(null);
   let linkCounts = $state({});
@@ -36,8 +37,54 @@
       })
       .catch((e) => (error = e));
   }
+  let areas = $state(null);
+  let areaCounts = $state({});
+  let areasMore = $state(false);
+  let areaBusy = $state({});
+  let areaErrors = $state({});
+  function loadAreas() {
+    getJSON('/api/areas', { status: 'suggested', limit: 200 })
+      .then((d) => {
+        areas = d.areas;
+        areaCounts = d.counts;
+        areasMore = d.more;
+      })
+      .catch((e) => (error = e));
+  }
+  // One card per document, best first, with its suggested areas.
+  let areaGroups = $derived.by(() => {
+    const groups = new Map();
+    for (const a of areas ?? []) {
+      const g = groups.get(a.document.number) ?? { doc: a.document, areas: [] };
+      g.areas.push(a);
+      groups.set(a.document.number, g);
+    }
+    return [...groups.values()];
+  });
+  function areaDone(id) {
+    areas = areas.filter((a) => a.id !== id);
+    areaCounts.suggested = Math.max(0, (areaCounts.suggested ?? 1) - 1);
+    if (areas.length === 0 && areasMore) loadAreas();
+  }
+  async function decideAll(group, status) {
+    const key = group.doc.number;
+    areaBusy[key] = true;
+    areaErrors[key] = '';
+    try {
+      for (const a of group.areas) {
+        await postJSON('/api/areas/' + a.id, { status });
+        areaDone(a.id);
+      }
+    } catch (e) {
+      areaErrors[key] = e.message;
+    } finally {
+      areaBusy[key] = false;
+    }
+  }
+
   loadLinks();
   loadIssues();
+  loadAreas();
 
   function linkDone(id) {
     links = links.filter((l) => l.id !== id);
@@ -64,7 +111,7 @@
 
 <h1 class="text-2xl font-semibold tracking-tight">Review</h1>
 <p class="mt-1 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
-  civic suggests issues and links between documents after every crawl. Nothing is shown on a document until you approve it, and a rejected
+  civic suggests issues, links between documents and the areas of the city each document is about after every crawl. Nothing is shown on a document until you approve it, and a rejected
   suggestion isn't made again.
 </p>
 {#if config.serverReadOnly}
@@ -72,9 +119,9 @@
 {/if}
 
 <div class="mt-5 flex gap-1 border-b border-slate-200 text-sm dark:border-slate-800" role="tablist">
-  {#each [['issues', 'Issues', issues?.length], ['links', 'Links', linkCounts.suggested]] as [key, label, n] (key)}
+  {#each [['issues', 'Issues', issues?.length], ['links', 'Links', linkCounts.suggested], ['places', 'Places', areaCounts.suggested]] as [key, label, n] (key)}
     <a
-      href={key === 'issues' ? '/review' : '/review?tab=links'}
+      href={key === 'issues' ? '/review' : '/review?tab=' + key}
       role="tab"
       aria-selected={tab === key}
       class="-mb-px border-b-2 px-3 py-2 font-medium hover:no-underline {tab === key ? 'border-sky-600 text-slate-900 dark:text-white' : 'border-transparent text-slate-600 dark:text-slate-400'}"
@@ -131,6 +178,37 @@
         </li>
       {/each}
     </ul>
+  {/if}
+{:else if tab === 'places'}
+  {#if !areas}
+    <div class="mt-4 h-40 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800"></div>
+  {:else if areas.length === 0}
+    <div class="card mt-4 p-8 text-center text-sm text-slate-600 dark:text-slate-400">No suggested places right now.</div>
+  {:else}
+    <p class="mt-3 text-xs text-slate-500">
+      {areaCounts.approved ?? 0} approved · {areaCounts.rejected ?? 0} rejected. Districts and neighborhoods come from addresses on the page (looked up once, then matched to the
+      downloaded boundaries) or from names in the text. Approved areas show on the document and in the Documents filter.
+    </p>
+    <ul class="mt-3 space-y-3">
+      {#each areaGroups as g (g.doc.number)}
+        <li class="card p-4">
+          <DocRef doc={g.doc} />
+          <ul class="mt-3 space-y-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+            {#each g.areas as a (a.id)}
+              <li><AreaReview area={a} onchange={() => areaDone(a.id)} /></li>
+            {/each}
+          </ul>
+          {#if g.areas.length > 1 && !config.readOnly}
+            <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <button class="btn" onclick={() => decideAll(g, 'approved')} disabled={areaBusy[g.doc.number]}>Approve all {g.areas.length}</button>
+              <button class="btn" onclick={() => decideAll(g, 'rejected')} disabled={areaBusy[g.doc.number]}>Reject all</button>
+              {#if areaErrors[g.doc.number]}<span class="text-xs text-rose-700 dark:text-rose-400">{areaErrors[g.doc.number]}</span>{/if}
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if areasMore}<p class="mt-3 text-sm text-slate-500">Showing the best 200. Decide some to see more.</p>{/if}
   {/if}
 {:else if !links}
   <div class="mt-4 h-40 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800"></div>

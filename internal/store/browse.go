@@ -15,8 +15,12 @@ type DocumentFilter struct {
 	DocType string
 	Since   model.Date // last activity on or after
 	Until   model.Date // last activity on or before
-	Limit   int        // default 50
-	Offset  int
+	// AreaLayer and AreaName keep documents with an approved link to that
+	// area of the city, e.g. council_district "3".
+	AreaLayer string
+	AreaName  string
+	Limit     int // default 50
+	Offset    int
 }
 
 // DocumentSummary is one row of a document listing.
@@ -64,6 +68,10 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 	if !f.Until.IsZero() {
 		where = append(where, `last_activity <= ?`)
 		args = append(args, f.Until.String())
+	}
+	if f.AreaLayer != "" {
+		where = append(where, `d.id IN (SELECT document_id FROM document_area WHERE status = 'approved' AND layer = ? AND name = ?)`)
+		args = append(args, f.AreaLayer, f.AreaName)
 	}
 	q := `SELECT * FROM (
 		SELECT d.id, d.external_id, d.doc_type, d.title, d.status, d.status_raw, d.short_title,

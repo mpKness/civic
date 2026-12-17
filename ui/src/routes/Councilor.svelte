@@ -235,7 +235,9 @@
       {#if colleagues.length > 1}
         <section class="card min-w-0 p-4">
           <h2 class="text-base font-semibold">District {district}</h2>
-          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">The councilors elected from District {district}, side by side.</p>
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            The councilors elected from District {district}, side by side. <a href={'/documents?area=' + encodeURIComponent('council_district:' + district)}>Documents about District {district}</a>
+          </p>
           <div class="mt-3 overflow-x-auto">
             <table class="w-full text-sm tabular-nums">
               <thead class="text-left text-xs text-slate-500 dark:text-slate-400">

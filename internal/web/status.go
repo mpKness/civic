@@ -295,6 +295,9 @@ func attention(st *statusJSON, lastCrawled, now time.Time) []attentionJSON {
 	if n := st.Pending["issueDocuments"]; n > 0 {
 		add("info", "/review", "%s to existing Issues waiting for review.", plural(n, "suggested document", "suggested documents"))
 	}
+	if n := st.Pending["areas"]; n > 0 {
+		add("info", "/review?tab=places", "%s waiting for review.", plural(n, "suggested place", "suggested places"))
+	}
 	if f := st.Storage.DatabaseFreeBytes; f >= vacuumMinBytes && f*4 >= st.Storage.DatabaseBytes {
 		add("info", "", "About %d MB of the database is unused space that VACUUM would give back.", f>>20)
 	}

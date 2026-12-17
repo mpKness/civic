@@ -109,6 +109,13 @@ if $boundaries; then
   civic boundaries
 fi
 
+# Places on the page -> suggested districts and neighborhoods (looks new
+# addresses up once; earlier answers are kept in the database).
+if $reparse || $boundaries; then
+  step "civic places suggest"
+  civic places suggest || echo "civic places suggest failed; run it again later" >&2
+fi
+
 # Admin password: keep only its hash, never the password itself.
 hash_file=.civic-admin-hash
 choose_password() {
