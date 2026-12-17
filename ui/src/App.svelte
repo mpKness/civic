@@ -94,7 +94,12 @@
           </a>
         {/each}
       </nav>
-      <span class="ml-auto hidden text-sm text-slate-500 lg:block dark:text-slate-400">Portland City Council</span>
+      <!-- The admin sign-in is this title, on purpose: it looks like plain text. -->
+      {#if config.loaded && config.loginEnabled && !config.admin && page.view !== 'login' && !needsSignIn}
+        <a href={'/login?next=' + encodeURIComponent(route.path)} class="ml-auto hidden text-sm text-slate-500 hover:text-slate-500 hover:no-underline lg:block dark:text-slate-400 dark:hover:text-slate-400">Portland City Council</a>
+      {:else}
+        <span class="ml-auto hidden text-sm text-slate-500 lg:block dark:text-slate-400">Portland City Council</span>
+      {/if}
       {#if config.admin}
         <button class="ml-auto shrink-0 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 lg:ml-0 dark:text-slate-300 dark:hover:bg-slate-800" onclick={doSignOut} disabled={signingOut} title="Signed in as admin">
           Sign out
@@ -146,9 +151,4 @@
     {/if}
   </main>
 
-  {#if config.loaded && config.loginEnabled && !config.admin && page.view !== 'login' && !needsSignIn}
-    <footer class="mx-auto max-w-6xl px-4 pb-8 text-right text-xs">
-      <a class="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300" href={'/login?next=' + encodeURIComponent(route.path)}>Admin sign-in</a>
-    </footer>
-  {/if}
 </div>
