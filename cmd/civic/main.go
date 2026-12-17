@@ -41,7 +41,7 @@ const usage = `civic: follow local government records
 
 Usage:
   civic [global flags] fetch [--refresh] <url>
-  civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
+  civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N] [--adapter ID]
   civic [global flags] catalog [<number>]
   civic [global flags] links [suggest | approve <id> [--kind K] | reject <id>] [--status S]
   civic [global flags] issues [show <slug> | approve <id> [--title T] | reject <id>] [--status S]

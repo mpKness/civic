@@ -9,11 +9,12 @@ import (
 )
 
 // Slug turns a display name into a URL path segment: "Tiffany Koyama Lane"
-// becomes "tiffany-koyama-lane".
+// becomes "tiffany-koyama-lane", and "Juan Carlos González" becomes
+// "juan-carlos-gonzalez" (accents dropped, not the letters).
 func Slug(s string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(s) {
+	for _, r := range foldAccents.Replace(strings.ToLower(s)) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 			dash = false
@@ -24,6 +25,15 @@ func Slug(s string) string {
 	}
 	return strings.TrimSuffix(b.String(), "-")
 }
+
+var foldAccents = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ä", "a", "ã", "a", "å", "a",
+	"é", "e", "è", "e", "ê", "e", "ë", "e",
+	"í", "i", "ì", "i", "î", "i", "ï", "i",
+	"ó", "o", "ò", "o", "ô", "o", "ö", "o", "õ", "o", "ø", "o",
+	"ú", "u", "ù", "u", "û", "u", "ü", "u",
+	"ñ", "n", "ç", "c", "ý", "y", "ÿ", "y", "æ", "ae", "œ", "oe", "ß", "ss",
+)
 
 // MembershipInfo is a membership with its body's name.
 type MembershipInfo struct {

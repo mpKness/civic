@@ -11,6 +11,8 @@
   let testimony = $state(true);
   let files = $state(false);
   let refresh = $state(false);
+  let adapter = $state(''); // '' = every source
+  let sources = $state([]); // [{id, name}] from GET /api/crawls
   let starting = $state(false);
   let formError = $state('');
 
@@ -31,6 +33,7 @@
     try {
       const res = await getJSON('/api/crawls');
       runs = res.runs;
+      sources = res.sources ?? [];
       loadError = '';
       if (res.active && (!active || active.id !== res.active.id)) {
         watch(res.active);
@@ -89,6 +92,7 @@
         testimony,
         files,
         refresh,
+        adapter,
       });
       watch({ ...run, counts: run.counts, queued: 0 });
       refreshList();
@@ -140,8 +144,10 @@
       return u;
     }
   }
+  const sourceName = (id) => sources.find((x) => x.id === id)?.name ?? id;
   function options(r) {
     const o = [];
+    if (sources.length > 1) o.push(r.adapter ? sourceName(r.adapter) : 'every source');
     if (r.limit) o.push(`limit ${r.limit}`);
     if (!r.testimony) o.push('no testimony');
     if (r.files) o.push('with files');
@@ -155,7 +161,7 @@
 <div>
   <h1 class="text-2xl font-semibold tracking-tight">Crawls</h1>
   <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
-    Fetch new and updated documents and agendas from portland.gov. Requests are spaced a couple of seconds apart, so a week of documents takes a few minutes.
+    Fetch new and updated documents and agendas from {sources.length > 1 ? "each council's website" : "portland.gov"}. Requests are spaced a couple of seconds apart, so a week of documents takes a few minutes.
   </p>
 </div>
 
@@ -215,7 +221,16 @@
 {#if config.loaded && !config.readOnly && !active}
   <form class="card mt-5 p-5" onsubmit={start}>
     <h2 class="text-base font-semibold">Start a crawl</h2>
-    <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <div class="mt-4 grid grid-cols-2 gap-3 {sources.length > 1 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}">
+      {#if sources.length > 1}
+        <label class="col-span-2 sm:col-span-1">
+          <span class="label">Source</span>
+          <select class="input mt-1" bind:value={adapter}>
+            <option value="">Every source</option>
+            {#each sources as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </label>
+      {/if}
       <label>
         <span class="label">Meetings from</span>
         <input class="input mt-1" type="date" required bind:value={since} />

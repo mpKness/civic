@@ -1,6 +1,6 @@
 <script>
   import { getJSON } from '../lib/api.js';
-  import { formatDate, human } from '../lib/format.js';
+  import { formatDate, human, siteOf } from '../lib/format.js';
   import StatusBadge from '../lib/StatusBadge.svelte';
   import EventDetail from '../lib/EventDetail.svelte';
   import LinkReview from '../lib/LinkReview.svelte';
@@ -180,7 +180,11 @@
       <section class="card p-5">
         <h2 class="text-base font-semibold">Written testimony <span class="font-normal text-slate-500">({doc.testimony.total})</span></h2>
         {#if doc.testimony.total === 0}
-          <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">None published as web entries. Check the files for testimony PDFs.</p>
+          {#if doc.council === 'metro-council'}
+            <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">Metro doesn't publish written testimony as web entries. Testimony, when there is any, is in the meeting packet and the files above.</p>
+          {:else}
+            <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">None published as web entries. Check the files for testimony PDFs.</p>
+          {/if}
         {:else}
           <div class="mt-3 space-y-2">
             {#each doc.testimony.counts as c (c.position)}
@@ -255,7 +259,7 @@
           {/if}
         </dl>
         {#if doc.sourceUrl}
-          <a class="mt-4 block text-sm font-medium" href={doc.sourceUrl} target="_blank" rel="noopener">View on portland.gov ↗</a>
+          <a class="mt-4 block text-sm font-medium" href={doc.sourceUrl} target="_blank" rel="noopener">View on {siteOf(doc.sourceUrl)} ↗</a>
         {/if}
         {#if doc.fetchedAt}
           <p class="mt-1 text-xs text-slate-500">Fetched {new Date(doc.fetchedAt).toLocaleString()}</p>

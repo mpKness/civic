@@ -86,12 +86,12 @@ func TestCouncilScoping(t *testing.T) {
 
 	var docs documentListJSON
 	decode("/api/documents?council=region-council", &docs)
-	if len(docs.Documents) != 1 || docs.Documents[0].Number != "RES 26-1" {
+	if len(docs.Documents) != 1 || docs.Documents[0].Number != "RES 26-1" || docs.Documents[0].Council != "region-council" {
 		t.Errorf("region documents = %+v", docs.Documents)
 	}
 	var ms meetingListJSON
 	decode("/api/meetings?council=council", &ms)
-	if len(ms.Meetings) != 1 || ms.Meetings[0].BodySlug != "council" {
+	if len(ms.Meetings) != 1 || ms.Meetings[0].BodySlug != "council" || ms.Meetings[0].Council != "council" || len(ms.Bodies) != 1 {
 		t.Errorf("city meetings = %+v", ms.Meetings)
 	}
 	var cov coverageJSON

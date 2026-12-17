@@ -3,9 +3,18 @@
 
 export const route = $state({ path: location.pathname, query: new URLSearchParams(location.search) });
 
+// Functions called with the new query on every navigation, before views
+// see it (the council switcher reads ?council= this way).
+const listeners = [];
+export function onQuery(fn) {
+  listeners.push(fn);
+}
+
 function sync() {
+  const query = new URLSearchParams(location.search);
+  for (const fn of listeners) fn(query);
   route.path = location.pathname;
-  route.query = new URLSearchParams(location.search);
+  route.query = query;
 }
 
 export function navigate(href, { replace = false } = {}) {

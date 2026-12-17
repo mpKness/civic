@@ -16,11 +16,19 @@
   import { config, signOut } from './lib/config.svelte.js';
   import CoverageBar from './lib/CoverageBar.svelte';
   import { refreshCoverage } from './lib/coverage.svelte.js';
+  import CouncilSwitcher from './lib/CouncilSwitcher.svelte';
+  import { council, scope, councilName } from './lib/council.svelte.js';
+
+  // Pages that can list every council at once.
+  let allowAll = $derived(page.view === 'meetings' || page.view === 'documents');
 
   $effect(() => {
     route.path;
-    refreshCoverage();
+    const c = scope(allowAll);
+    if (council.ready) refreshCoverage(c);
   });
+
+  let title = $derived(allowAll && council.all ? 'All councils' : councilName());
 
   let page = $derived.by(() => {
     const p = route.path.replace(/\/+$/, '') || '/';
@@ -96,9 +104,9 @@
       </nav>
       <!-- The admin sign-in is this title, on purpose: it looks like plain text. -->
       {#if config.loaded && config.loginEnabled && !config.admin && page.view !== 'login' && !needsSignIn}
-        <a href={'/login?next=' + encodeURIComponent(route.path)} class="ml-auto hidden text-sm text-slate-500 hover:text-slate-500 hover:no-underline lg:block dark:text-slate-400 dark:hover:text-slate-400">Portland City Council</a>
+        <a href={'/login?next=' + encodeURIComponent(route.path)} class="ml-auto hidden text-sm text-slate-500 hover:text-slate-500 hover:no-underline lg:block dark:text-slate-400 dark:hover:text-slate-400">{title}</a>
       {:else}
-        <span class="ml-auto hidden text-sm text-slate-500 lg:block dark:text-slate-400">Portland City Council</span>
+        <span class="ml-auto hidden text-sm text-slate-500 lg:block dark:text-slate-400">{title}</span>
       {/if}
       {#if config.admin}
         <button class="ml-auto shrink-0 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 lg:ml-0 dark:text-slate-300 dark:hover:bg-slate-800" onclick={doSignOut} disabled={signingOut} title="Signed in as admin">
@@ -107,6 +115,7 @@
       {/if}
     </div>
   </header>
+  <CouncilSwitcher {allowAll} />
   <CoverageBar />
 
   <main class="mx-auto max-w-6xl px-4 py-6 sm:py-8">

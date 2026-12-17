@@ -126,6 +126,19 @@ People and bodies come back as references (`PersonRef{NameRaw, Body, On}`), and 
 
 This shape also covers the later sources: Legistar and the Oregon Legislature OData API become adapters whose `Seeds` return API URLs and whose `Parse` reads JSON.
 
+Added for Metro Council (Legistar, 2026-12-17): an API often needs several responses for one document (a Legistar matter, its histories, attachments, sponsors and one vote list per decided history). An adapter can also implement `Bundler`:
+
+```go
+type Bundler interface {
+    // Parts lists the extra URLs rec needs, given the parts gathered so far
+    // (called again until it asks for nothing new, at most 4 rounds).
+    Parts(rec *model.SourceRecord, body []byte, have []Part) ([]string, error)
+    ParseBundle(rec *model.SourceRecord, body []byte, parts []Part, q DiscoverQuery) (*Result, error)
+}
+```
+
+The ingester fetches parts through the normal fetcher during a crawl (cache, robots.txt and delays apply, and every part is stored as its own source record), and from stored records during `reparse`, so reparsing stays offline. `Info.Accept` sets the Accept header (Legistar answers XML without `application/json`). Each top-level council body is scoped by its jurisdiction: the API takes `?council=<body slug>`.
+
 ## 4. Fetching and politeness
 
 - User-Agent: `civic/0.1 (+<contact URL>)`

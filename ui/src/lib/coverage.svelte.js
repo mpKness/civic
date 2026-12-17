@@ -5,9 +5,12 @@ import { formatDate } from './format.js';
 
 export const coverage = $state({ data: null });
 
-export function refreshCoverage() {
-  getJSON('/api/coverage')
-    .then((c) => (coverage.data = c))
+// council: the ?council= scope ('' for every council).
+let seq = 0;
+export function refreshCoverage(council = '') {
+  const mine = ++seq;
+  getJSON('/api/coverage', { council })
+    .then((c) => mine === seq && (coverage.data = c))
     .catch(() => {});
 }
 

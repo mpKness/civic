@@ -71,6 +71,21 @@ func onCouncil(members []store.Member, c *store.Council) []store.Member {
 	return out
 }
 
+// councilSlugs maps jurisdiction IDs to their council's slug, so list rows
+// can say which council they belong to. Errors leave the map empty: the
+// label is a nicety.
+func (s *Server) councilSlugs(r *http.Request) map[int64]string {
+	out := map[int64]string{}
+	cs, err := s.store.Councils(r.Context())
+	if err != nil {
+		return out
+	}
+	for _, c := range cs {
+		out[c.Jurisdiction.ID] = c.Body.Slug
+	}
+	return out
+}
+
 func jurisdictionOf(c *store.Council) int64 {
 	if c == nil {
 		return 0

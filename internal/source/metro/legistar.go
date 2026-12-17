@@ -330,7 +330,12 @@ func parseMatter(rec model.SourceRecord, body []byte, parts []source.Part) (*sou
 		}
 		result := passedResult(h.PassedFlag)
 		motion := -1
+		// Legistar's action text ("A motion was made by ...") says what the
+		// motion and roll call say, so keep it once: on the motion when there
+		// is one, otherwise as the event's notes.
+		question := raw
 		if str(h.Mover) != "" || str(h.Seconder) != "" {
+			e.Event.NotesRaw, question = "", ""
 			e.Motions = append(e.Motions, model.Motion{
 				Seq: 1, Kind: motionKind(raw), TextRaw: str(h.ActionText),
 				MoverNameRaw: canonicalName(str(h.Mover)), SeconderNameRaw: canonicalName(str(h.Seconder)),
@@ -341,7 +346,7 @@ func parseMatter(rec model.SourceRecord, body []byte, parts []source.Part) (*sou
 		if vs := votes[h.ID]; len(vs) > 0 {
 			sort.SliceStable(vs, func(i, j int) bool { return vs[i].Sort < vs[j].Sort })
 			rc := model.RollCallGraph{
-				RollCall:    model.RollCall{Seq: 1, QuestionRaw: firstNonEmpty(str(h.ActionText), raw), Result: result, SourceRecordID: rec.ID},
+				RollCall:    model.RollCall{Seq: 1, QuestionRaw: question, Result: result, SourceRecordID: rec.ID},
 				MotionIndex: motion,
 			}
 			for _, v := range vs {

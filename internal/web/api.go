@@ -32,6 +32,7 @@ type documentSummaryJSON struct {
 	StatusRaw    string `json:"statusRaw"`
 	LastActivity string `json:"lastActivity"`
 	Events       int    `json:"events"`
+	Council      string `json:"council,omitempty"` // council (body slug) of the document's jurisdiction
 }
 
 type facetsJSON struct {
@@ -54,6 +55,7 @@ type documentJSON struct {
 	FinalActionDate string           `json:"finalActionDate,omitempty"`
 	EffectiveDate   string           `json:"effectiveDate,omitempty"`
 	SourceURL       string           `json:"sourceUrl,omitempty"`
+	Council         string           `json:"council,omitempty"` // council (body slug) of the document's jurisdiction
 	FetchedAt       string           `json:"fetchedAt,omitempty"`
 	Issues          []issueRefJSON   `json:"issues"` // approved issues it belongs to
 	Events          []eventJSON      `json:"events"`
@@ -215,10 +217,12 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := documentListJSON{Documents: []documentSummaryJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
+	councils := s.councilSlugs(r)
 	for _, d := range docs {
 		out.Documents = append(out.Documents, documentSummaryJSON{
 			Number: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
 			Status: string(d.Status), StatusRaw: d.StatusRaw, LastActivity: d.LastActivity.String(), Events: d.Events,
+			Council: councils[d.JurisdictionID],
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -279,6 +283,7 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := s.documentView(g, names, bodies, ts, s.policyFor(r))
+	out.Council = s.councilSlugs(r)[g.Document.JurisdictionID]
 	if rec, err := s.store.SourceRecordByID(ctx, g.Document.SourceRecordID); err == nil {
 		if out.SourceURL == "" {
 			out.SourceURL = httpURL(rec.URL)

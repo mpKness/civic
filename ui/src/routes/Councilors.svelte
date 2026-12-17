@@ -4,14 +4,28 @@
   import { coverage, summary, joinRanges } from '../lib/coverage.svelte.js';
   import AlignmentGrid from '../lib/AlignmentGrid.svelte';
   import LocateMe from '../lib/LocateMe.svelte';
+  import { seatOf, isCurrent } from '../lib/seat.js';
+  import { council, current, councilName, many } from '../lib/council.svelte.js';
 
   let list = $state(null);
   let error = $state('');
   let myDistrict = $state('');
 
-  getJSON('/api/councilors')
-    .then((r) => (list = r.councilors))
-    .catch((e) => (error = e.message));
+  let lseq = 0;
+  $effect(() => {
+    const c = council.slug;
+    if (!council.ready) return;
+    const mine = ++lseq;
+    list = null;
+    error = '';
+    getJSON('/api/councilors', { council: c })
+      .then((r) => mine === lseq && (list = r.councilors))
+      .catch((e) => mine === lseq && (error = e.message));
+  });
+
+  // Metro's council districts are the "metro_district" boundary layer;
+  // Portland's are "council_district".
+  let districtLayer = $derived(current()?.kind === 'regional' ? 'metro_district' : 'council_district');
 
   let insights = $state(null);
   let insightsError = $state('');
@@ -20,8 +34,10 @@
   let until = $state('');
   let seq = 0;
   $effect(() => {
-    const f = { since, until };
+    const f = { since, until, council: council.slug };
+    if (!council.ready) return;
     const mine = ++seq;
+    insights = null;
     getJSON('/api/insights', f)
       .then((r) => mine === seq && ((insights = r), (insightsError = '')))
       .catch((e) => mine === seq && (insightsError = e.message));
@@ -37,7 +53,7 @@
 
   // The first membership names the seat; others (committees) are listed by name.
   function seat(c) {
-    const m = c.memberships[0];
+    const m = seatOf(c);
     if (!m) return '';
     const parts = [human(m.role)];
     if (m.district) parts.push(`District ${m.district}`);
@@ -49,24 +65,36 @@
     return m.end ? `${formatDate(m.start)} to ${formatDate(m.end)}` : `Since ${formatDate(m.start)}`;
   }
 
-  // Group by district so members of one district sit together; seats with no
-  // district (such as the mayor) come last.
+  // Group by district so members of one district sit together. Seats with
+  // no district come last (such as Portland's mayor), or first when they are
+  // all council presidents (Metro's president is elected region-wide).
   let groups = $derived.by(() => {
     if (!list) return [];
     const by = new Map();
-    for (const c of list) {
-      const d = c.memberships[0]?.district || '';
+    for (const c of list.filter(isCurrent)) {
+      const d = seatOf(c)?.district || '';
       if (!by.has(d)) by.set(d, []);
       by.get(d).push(c);
     }
-    return [...by.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, undefined, { numeric: true })));
+    const presidents = (by.get('') ?? []).every((c) => seatOf(c)?.role === 'president');
+    const rank = (d) => (d === '' ? (presidents ? -1 : 1) : 0);
+    return [...by.entries()]
+      .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true }))
+      .map(([d, members]) => ({ district: d, members, label: d ? `District ${d}` : presidents ? 'President' : 'Other seats' }));
   });
+
+  // People who have left the council, most recent first.
+  let former = $derived(
+    (list ?? []).filter((c) => !isCurrent(c)).sort((a, b) => (seatOf(b)?.end ?? '').localeCompare(seatOf(a)?.end ?? '')),
+  );
 </script>
 
 <h1 class="text-2xl font-semibold tracking-tight">Councilors</h1>
-<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Everyone in the roster, with the roll call votes recorded for them.</p>
+<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+  {many() ? `${councilName()}: everyone` : 'Everyone'} in the roster, with the roll call votes recorded for them.
+</p>
 
-<LocateMe councilors={list ?? []} bind:district={myDistrict} />
+<LocateMe councilors={list ?? []} layer={districtLayer} bind:district={myDistrict} />
 
 {#if error}
   <div class="mt-5 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">Couldn't load councilors: {error}</div>
@@ -80,9 +108,9 @@
     <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">The roster is loaded the first time a crawl or fetch runs.</p>
   </div>
 {:else}
-  {#each groups as [district, members] (district)}
+  {#each groups as { district, members, label } (district)}
     <h2 class="label mt-6">
-      {district ? `District ${district}` : 'Other seats'}
+      {label}
       {#if district && district === myDistrict}<span class="ml-1.5 rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 normal-case dark:bg-sky-900/60 dark:text-sky-200">Your district</span>{/if}
     </h2>
     <ul class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -92,13 +120,26 @@
             <p class="font-semibold group-hover:text-sky-700 dark:group-hover:text-sky-400">{c.name}</p>
             <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{seat(c)}</p>
             <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              {term(c.memberships[0])}{c.votes ? ` · ${c.votes} roll call ${c.votes === 1 ? 'vote' : 'votes'}` : ''}
+              {term(seatOf(c))}{c.votes ? ` · ${c.votes} roll call ${c.votes === 1 ? 'vote' : 'votes'}` : ''}
             </p>
           </a>
         </li>
       {/each}
     </ul>
   {/each}
+  {#if former.length}
+    <h2 class="label mt-6">Former members</h2>
+    <ul class="card mt-2 divide-y divide-slate-100 text-sm dark:divide-slate-800">
+      {#each former as c (c.slug)}
+        <li>
+          <a href="/councilors/{c.slug}" class="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2 text-inherit hover:bg-slate-50 hover:no-underline dark:hover:bg-slate-800/50">
+            <span><span class="font-medium">{c.name}</span> <span class="text-slate-500 dark:text-slate-400">· {seat(c)}</span></span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">{term(seatOf(c))}{c.votes ? ` · ${c.votes} roll call ${c.votes === 1 ? 'vote' : 'votes'}` : ''}</span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 {/if}
 
 {#if list?.length}

@@ -4,6 +4,7 @@
   import { route, navigate } from '../lib/router.svelte.js';
   import { formatDate, human } from '../lib/format.js';
   import { coverage, summary, joinRanges } from '../lib/coverage.svelte.js';
+  import { seatOf } from '../lib/seat.js';
 
   let { slug } = $props();
 
@@ -39,10 +40,11 @@
 
   let insights = $state(null);
   let iseq = 0;
-  async function loadInsights(f) {
+  // Compare with the councilor's own council only (civic may follow several).
+  async function loadInsights(f, council) {
     const mine = ++iseq;
     try {
-      const res = await getJSON('/api/insights', { since: f.since, until: f.until });
+      const res = await getJSON('/api/insights', { since: f.since, until: f.until, council });
       if (mine === iseq) insights = res;
     } catch {
       if (mine === iseq) insights = null;
@@ -52,10 +54,10 @@
   async function load(f) {
     const mine = ++seq;
     loading = true;
-    loadInsights(f);
     try {
       const res = await getJSON('/api/councilors/' + encodeURIComponent(slug), f);
       if (mine !== seq) return;
+      loadInsights(f, res.memberships[0]?.bodySlug ?? '');
       c = res;
       error = null;
       shown = PAGE;
@@ -73,7 +75,7 @@
   };
   const valueLabel = { yes: 'Yes', no: 'No', absent: 'Absent', abstain: 'Abstained', recused: 'Recused', excused: 'Excused' };
 
-  let seat = $derived(c?.memberships[0]);
+  let seat = $derived(seatOf(c));
 
   const pctOf = (a, b) => (b ? Math.round((100 * a) / b) : null);
 
@@ -153,8 +155,10 @@
         <span class="text-slate-500">· {seat.end ? `${formatDate(seat.start)} to ${formatDate(seat.end)}` : `since ${formatDate(seat.start)}`}</span>
       </p>
     {/if}
-    {#each c.memberships.slice(1) as m, i (i)}
-      <p class="text-sm text-slate-500 dark:text-slate-400">{human(m.role)} · {m.body}</p>
+    {#each c.memberships.filter((m) => m !== seat) as m, i (i)}
+      <p class="text-sm text-slate-500 dark:text-slate-400">
+        {human(m.role)}{m.district ? `, District ${m.district}` : ''} · {m.body}{m.end ? ` · ${formatDate(m.start)} to ${formatDate(m.end)}` : ''}
+      </p>
     {/each}
   </header>
 
@@ -228,7 +232,7 @@
               </li>
             {/each}
           </ul>
-          <p class="mt-3 text-xs text-slate-500 dark:text-slate-400"><a href="/councilors">See the whole council's grid</a>.</p>
+          <p class="mt-3 text-xs text-slate-500 dark:text-slate-400"><a href={'/councilors' + (seat?.bodySlug ? '?council=' + encodeURIComponent(seat.bodySlug) : '')}>See the whole council's grid</a>.</p>
         {/if}
       </section>
 
@@ -236,7 +240,7 @@
         <section class="card min-w-0 p-4">
           <h2 class="text-base font-semibold">District {district}</h2>
           <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            The councilors elected from District {district}, side by side. <a href={'/documents?area=' + encodeURIComponent('council_district:' + district)}>Documents about District {district}</a>
+            The councilors elected from District {district}, side by side. <a href={'/documents?area=' + encodeURIComponent((seat?.bodySlug === 'metro-council' ? 'metro_district:' : 'council_district:') + district)}>Documents about District {district}</a>
           </p>
           <div class="mt-3 overflow-x-auto">
             <table class="w-full text-sm tabular-nums">
