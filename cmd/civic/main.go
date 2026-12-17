@@ -31,6 +31,7 @@ import (
 	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/rawstore"
 	"github.com/mpKness/civic/internal/source"
+	"github.com/mpKness/civic/internal/source/metro"
 	"github.com/mpKness/civic/internal/source/portland"
 	"github.com/mpKness/civic/internal/store"
 	"github.com/mpKness/civic/internal/web"
@@ -147,7 +148,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	f := fetch.New(st, raw, fetch.Options{UserAgent: *ua, MinInterval: *interval, Logger: log})
-	reg := source.NewRegistry(portland.New())
+	reg := source.NewRegistry(portland.New(), metro.New())
 	if *overrides == "" {
 		*overrides = filepath.Join(*dataDir, "testimony-overrides.json")
 	}

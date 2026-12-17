@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -71,7 +72,7 @@ func (in *Ingester) FetchURL(ctx context.Context, rawURL string, refresh bool, q
 	if err != nil {
 		return nil, err
 	}
-	req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, PageKind: string(kind), Refresh: refresh}
+	req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, PageKind: string(kind), Refresh: refresh, Accept: a.Info().Accept}
 	if kind == source.KindFile {
 		req.TTL = -1 // published files don't change; keep them forever
 	}
@@ -79,16 +80,83 @@ func (in *Ingester) FetchURL(ctx context.Context, rawURL string, refresh bool, q
 	if err != nil {
 		return nil, err
 	}
-	out, err := in.Process(ctx, a, res.Record, res.Body, q)
+	out, err := in.Process(ctx, a, res.Record, res.Body, q, in.FetchParts(a, refresh))
 	if out != nil {
 		out.FromCache = res.FromCache
 	}
 	return out, err
 }
 
+// PartSource returns one part a source.Bundler asked for: fetched politely
+// during a crawl, or the stored copy during a reparse.
+type PartSource func(ctx context.Context, url string) (*fetch.Result, error)
+
+// FetchParts returns a PartSource that fetches through the fetcher, so parts
+// are cached, rate limited and recorded like any page.
+func (in *Ingester) FetchParts(a source.Adapter, refresh bool) PartSource {
+	return func(ctx context.Context, rawURL string) (*fetch.Result, error) {
+		req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, Refresh: refresh, Accept: a.Info().Accept}
+		if u, err := url.Parse(rawURL); err == nil {
+			if k, ok := a.Classify(u); ok {
+				req.PageKind = string(k)
+			}
+		}
+		return in.Fetcher.Get(ctx, req)
+	}
+}
+
+// StoredParts returns a PartSource that reads the latest stored copies only.
+func (in *Ingester) StoredParts() PartSource {
+	return func(ctx context.Context, rawURL string) (*fetch.Result, error) {
+		return in.Fetcher.Cached(ctx, rawURL)
+	}
+}
+
+// maxPartRounds bounds how many times a Bundler may ask for more parts.
+const maxPartRounds = 4
+
+// gather collects the parts a bundling adapter needs for rec. A part that
+// can't be had is logged and left out; the adapter decides what that means.
+func (in *Ingester) gather(ctx context.Context, b source.Bundler, rec model.SourceRecord, body []byte, get PartSource) ([]source.Part, error) {
+	var parts []source.Part
+	seen := map[string]bool{}
+	for range maxPartRounds {
+		urls, err := b.Parts(rec, body, parts)
+		if err != nil {
+			return nil, err
+		}
+		var fresh []string
+		for _, u := range urls {
+			if !seen[u] {
+				seen[u] = true
+				fresh = append(fresh, u)
+			}
+		}
+		if len(fresh) == 0 {
+			break
+		}
+		for _, u := range fresh {
+			if get == nil {
+				break
+			}
+			r, err := get(ctx, u)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				in.Log.Warn("part unavailable", "url", u, "for", rec.URL, "err", err)
+				continue
+			}
+			parts = append(parts, source.Part{Record: r.Record, Body: r.Body})
+		}
+	}
+	return parts, nil
+}
+
 // Process parses a stored record with adapter a and saves the result.
-// A parse_run row is written whether parsing succeeds or fails.
-func (in *Ingester) Process(ctx context.Context, a source.Adapter, rec model.SourceRecord, body []byte, q source.DiscoverQuery) (*Outcome, error) {
+// A parse_run row is written whether parsing succeeds or fails. get supplies
+// the extra parts a source.Bundler asks for; nil means none are available.
+func (in *Ingester) Process(ctx context.Context, a source.Adapter, rec model.SourceRecord, body []byte, q source.DiscoverQuery, get PartSource) (*Outcome, error) {
 	st, err := in.prepare(ctx, a)
 	if err != nil {
 		return nil, err
@@ -96,7 +164,20 @@ func (in *Ingester) Process(ctx context.Context, a source.Adapter, rec model.Sou
 	out := &Outcome{Record: rec, Kind: source.PageKind(rec.PageKind)}
 	run := model.ParseRun{SourceRecordID: rec.ID, AdapterID: a.Info().ID, ParserVersion: a.ParserVersion(), RanAt: time.Now()}
 
-	res, perr := a.Parse(rec, body, q)
+	var res *source.Result
+	var perr error
+	if b, ok := a.(source.Bundler); ok {
+		var parts []source.Part
+		parts, perr = in.gather(ctx, b, rec, body, get)
+		if errors.Is(perr, context.Canceled) {
+			return out, perr
+		}
+		if perr == nil {
+			res, perr = b.ParseBundle(rec, body, parts, q)
+		}
+	} else {
+		res, perr = a.Parse(rec, body, q)
+	}
 	if perr == nil {
 		perr = in.save(ctx, a, st, res, out)
 	}
