@@ -15,11 +15,12 @@ import (
 
 // fakeCrawler reports n pages, waiting for a tick between pages when step is set.
 type fakeCrawler struct {
-	pages int
-	step  chan struct{}
-	err   error
-	panic bool
-	got   ingest.CrawlOptions
+	pages    int
+	step     chan struct{}
+	err      error
+	panic    bool
+	pageErrs []string // page errors that don't stop the crawl
+	got      ingest.CrawlOptions
 }
 
 func (f *fakeCrawler) Crawl(ctx context.Context, q source.DiscoverQuery, opts ingest.CrawlOptions) (*ingest.CrawlStats, error) {
@@ -39,6 +40,7 @@ func (f *fakeCrawler) Crawl(ctx context.Context, q source.DiscoverQuery, opts in
 		st.Documents++
 		opts.Progress(ingest.Progress{URL: "https://example.test/doc", Kind: source.KindDocument, Result: "fetched", Counts: st.Counts()})
 	}
+	st.Errors = append(st.Errors, f.pageErrs...)
 	if f.err != nil {
 		st.Errors = append(st.Errors, f.err.Error())
 	}
@@ -82,6 +84,27 @@ func TestRunRecordsResult(t *testing.T) {
 	}
 	if _, ok := m.Active(); ok {
 		t.Error("still active after finishing")
+	}
+}
+
+func TestPageErrorsAreFlagged(t *testing.T) {
+	for _, tc := range []struct {
+		pages  int
+		status string
+	}{{2, store.CrawlWithErrors}, {0, store.CrawlFailed}} {
+		m, st := newManager(t, &fakeCrawler{pages: tc.pages, pageErrs: []string{"https://example.test/x: 403"}})
+		run, err := m.Start(Params{Since: nov1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Wait()
+		got, err := st.CrawlRunByID(context.Background(), run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != tc.status || len(got.Errors) != 1 {
+			t.Errorf("%d pages: run = %+v, want %s", tc.pages, got, tc.status)
+		}
 	}
 }
 

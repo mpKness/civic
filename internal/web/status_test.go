@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mpKness/civic/internal/ingest"
 )
 
 func TestStatusAPI(t *testing.T) {
@@ -68,6 +70,12 @@ func TestAttention(t *testing.T) {
 	ok.Crawl.Last = &crawlRunJSON{Status: "succeeded"}
 	if got := attention(ok, now.Add(-24*time.Hour), now); len(got) != 0 {
 		t.Errorf("healthy: %s", messages(got))
+	}
+
+	partial := &statusJSON{Pending: map[string]int{}}
+	partial.Crawl.Last = &crawlRunJSON{Status: "with_errors", Counts: ingest.CrawlCounts{Errors: 2}}
+	if got := messages(attention(partial, now.Add(-24*time.Hour), now)); got != "warn: The last crawl had 2 page errors.\n" {
+		t.Errorf("with errors: %q", got)
 	}
 
 	bad := &statusJSON{Pending: map[string]int{"links": 3, "issues": 1}}

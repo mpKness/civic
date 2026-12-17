@@ -219,7 +219,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 			j := runJSON(run)
 			out.Crawl.Last = &j
 		}
-		if run.Status == store.CrawlSucceeded {
+		if store.CrawlFinished(run.Status) {
 			j := runJSON(run)
 			out.Crawl.LastSucceeded = &j
 			break
@@ -261,7 +261,7 @@ func attention(st *statusJSON, lastCrawled, now time.Time) []attentionJSON {
 	add := func(level, link, format string, args ...any) {
 		out = append(out, attentionJSON{Level: level, Message: fmt.Sprintf(format, args...), Link: link})
 	}
-	if last := st.Crawl.Last; last != nil && last.Status != store.CrawlSucceeded {
+	if last := st.Crawl.Last; last != nil && !store.CrawlFinished(last.Status) {
 		msg := fmt.Sprintf("The last crawl %s", last.Status)
 		if last.Error != "" {
 			msg += ": " + last.Error
