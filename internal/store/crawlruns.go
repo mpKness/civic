@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/mpKness/civic/internal/model"
@@ -14,6 +15,7 @@ import (
 const (
 	CrawlRunning     = "running"
 	CrawlSucceeded   = "succeeded"
+	CrawlWithErrors  = "with_errors" // finished, but some pages could not be fetched or parsed
 	CrawlFailed      = "failed"
 	CrawlCancelled   = "cancelled"
 	CrawlInterrupted = "interrupted" // the process stopped while it was running
@@ -43,6 +45,35 @@ type CrawlRun struct {
 	Errors         []string
 	Unresolved     map[string]int
 	Error          string // why the run failed, if it did
+}
+
+// CrawlFinished reports whether status is a run that went to the end, with
+// or without page errors.
+func CrawlFinished(status string) bool {
+	return status == CrawlSucceeded || status == CrawlWithErrors
+}
+
+// SetOutcome sets r.Status (and r.Error) from what the crawl returned. Set
+// the totals and r.Errors first: a run that ended without an error but hit
+// page errors is "with_errors", or "failed" if no page loaded at all.
+func (r *CrawlRun) SetOutcome(err error) {
+	switch {
+	case errors.Is(err, context.Canceled):
+		r.Status = CrawlCancelled
+	case err != nil:
+		r.Status, r.Error = CrawlFailed, err.Error()
+	case len(r.Errors) > 0 && r.IndexPages == 0 && r.Documents == 0 && r.Agendas == 0 && r.FromCache == 0:
+		r.Status = CrawlFailed
+		if len(r.Errors) == 1 {
+			r.Error = "the only page requested failed"
+		} else {
+			r.Error = fmt.Sprintf("all %d pages requested failed", len(r.Errors))
+		}
+	case len(r.Errors) > 0:
+		r.Status = CrawlWithErrors
+	default:
+		r.Status = CrawlSucceeded
+	}
 }
 
 // maxStoredErrors caps how many page errors are kept per run.

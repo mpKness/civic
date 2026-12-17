@@ -128,6 +128,7 @@
   const statusTone = {
     running: 'bg-sky-100 text-sky-800 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300',
     succeeded: 'bg-emerald-100 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300',
+    with_errors: 'bg-orange-100 text-orange-800 ring-orange-600/30 dark:bg-orange-500/10 dark:text-orange-300',
     failed: 'bg-rose-100 text-rose-800 ring-rose-600/20 dark:bg-rose-500/10 dark:text-rose-300',
     cancelled: 'bg-amber-100 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300',
     interrupted: 'bg-amber-100 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300',
@@ -298,7 +299,7 @@
               <span><b class="font-semibold">{r.counts.documents}</b> docs</span>
               <span><b class="font-semibold">{r.counts.agendas ?? 0}</b> agendas</span>
               <span><b class="font-semibold">{r.counts.testimony}</b> testimony</span>
-              <span class={r.counts.errors ? 'text-rose-700 dark:text-rose-400' : ''}><b class="font-semibold">{r.counts.errors}</b> errors</span>
+              <span class={r.counts.errors ? 'text-rose-700 dark:text-rose-400' : ''}><b class="font-semibold">{r.counts.errors}</b> {r.counts.errors === 1 ? 'error' : 'errors'}</span>
             </span>
           </button>
           {#if expanded === r.id}
@@ -307,6 +308,7 @@
                 {r.counts.indexPages} index pages, {r.counts.fromCache} pages from cache{r.counts.files ? `, ${r.counts.files} files` : ''}.
               </p>
               {#if r.error}<p class="text-rose-700 dark:text-rose-400">Failed: {r.error}</p>{/if}
+              {#if r.status === 'with_errors'}<p class="text-orange-800 dark:text-orange-300">The crawl finished, but {r.counts.errors === 1 ? '1 page' : `${r.counts.errors} pages`} could not be fetched or read, so some documents in this range may be missing or out of date. Running the same crawl again retries them.</p>{/if}
               {#if Object.keys(r.unresolved).length}
                 <div>
                   <p class="font-medium">Names that matched no one in the roster</p>

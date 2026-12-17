@@ -77,7 +77,7 @@ func (s *Store) Coverage(ctx context.Context, f CoverageFilter) (Coverage, error
 		if dr.From.IsZero() || dr.To.Before(dr.From) {
 			return nil
 		}
-		if status == CrawlSucceeded && limit == 0 {
+		if CrawlFinished(status) && limit == 0 { // page errors are reported on the Crawls page, not here
 			complete = append(complete, dr)
 			if t := timeOf(finished); t.After(c.LastCrawled) {
 				c.LastCrawled = t

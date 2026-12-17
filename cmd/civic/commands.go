@@ -95,19 +95,12 @@ func (a *app) crawl(ctx context.Context, args []string) error {
 	}
 	stats, err := a.ingest.Crawl(ctx, q, ingest.CrawlOptions{AdapterID: *adapter, Testimony: !*noTestimony, Files: *withFiles, Refresh: *refresh, Limit: *limit})
 	run.FinishedAt = time.Now().UTC()
-	switch {
-	case err == nil:
-		run.Status = store.CrawlSucceeded
-	case errors.Is(err, context.Canceled):
-		run.Status = store.CrawlCancelled
-	default:
-		run.Status, run.Error = store.CrawlFailed, err.Error()
-	}
 	if stats != nil {
 		run.IndexPages, run.Documents, run.TestimonyItems = stats.IndexPages, stats.Documents, stats.Testimony
 		run.Agendas = stats.Agendas
 		run.FilesFetched, run.FromCache, run.Errors, run.Unresolved = stats.Files, stats.FromCache, stats.Errors, stats.Unresolved
 	}
+	run.SetOutcome(err)
 	if ferr := a.store.FinishCrawlRun(context.WithoutCancel(ctx), &run); ferr != nil {
 		a.log.Warn("could not record crawl run", "err", ferr)
 	}

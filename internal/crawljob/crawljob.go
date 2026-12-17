@@ -152,14 +152,7 @@ func (m *Manager) execute(ctx context.Context, j *job, p Params) {
 		run.Agendas = stats.Agendas
 		run.FilesFetched, run.FromCache, run.Errors, run.Unresolved = stats.Files, stats.FromCache, stats.Errors, stats.Unresolved
 	}
-	switch {
-	case err == nil:
-		run.Status = store.CrawlSucceeded
-	case errors.Is(err, context.Canceled):
-		run.Status = store.CrawlCancelled
-	default:
-		run.Status, run.Error = store.CrawlFailed, err.Error()
-	}
+	run.SetOutcome(err)
 	if err := m.store.FinishCrawlRun(context.Background(), &run); err != nil {
 		msg := "saving the result: " + err.Error()
 		if run.Error != "" {
