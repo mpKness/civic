@@ -47,8 +47,9 @@ crawl before using `--reparse` or `--setup`.
 
 The first time, the script asks you to choose an admin password (typed
 twice, hidden) and keeps only its hash, in `.civic-admin-hash` in the
-repository folder (ignored by git). Sign in with it from the "Admin sign-in"
-link at the bottom of any page. To change it, run
+repository folder (ignored by git). Sign in with it by clicking "Portland City
+Council" at the right of the header (it is a link on purpose, styled as plain
+text; shown on wide screens), or go to `/login` directly. To change it, run
 `scripts/run-local.sh --set-password`.
 
 ### 2b. Or run with Go
@@ -290,6 +291,9 @@ control that changes data, even for the admin, run `civic serve --read-only`
 The public reads everything without an account. One admin, who knows the
 password, can also start and stop crawls, decide suggested links and Issues,
 and see the Status page. The API enforces this, not just the UI.
+
+To sign in, click "Portland City Council" at the right of the header (a
+deliberately discreet link, shown on wide screens) or open `/login`.
 
 Make a hash of the password and give it to `civic serve` as
 `CIVIC_ADMIN_PASSWORD_HASH`:
