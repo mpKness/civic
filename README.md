@@ -167,6 +167,30 @@ you close the page, and the history lists every crawl, including ones run
 from the command line. Press Ctrl-C to stop the server; a running crawl is
 stopped and recorded as cancelled.
 
+### 5b. Turn on "Find your district" (optional)
+
+```sh
+docker run --rm -v civic-data:/data civic boundaries   # Docker
+civic boundaries                                        # Go
+```
+
+This downloads public boundary layers once into `<data>/boundaries.json`
+(a few MB): Portland's four City Council districts from PortlandMaps open
+data, and neighborhoods, city limits, county, Metro Council districts and
+ZIP codes from Oregon Metro's RLIS open data. None needs an API key. Run it
+again now and then to pick up boundary changes; a running server uses the
+new file on its next lookup.
+
+The Councilors page then shows a "Find your district" card. When a visitor
+presses "Use my location", their browser asks for permission; the location
+(rounded to about 10 m) is sent once to this server, matched against the
+local boundaries, and forgotten. It is not stored, not logged, and not sent
+to any other site. Browsers only share location over HTTPS or on localhost.
+
+To use other layers, pass `--layers layers.json`: a JSON list like
+`[{"id":"council_district","label":"Portland City Council district","url":"https://.../MapServer/1413","name_fields":["DISTRICT"],"number":true,"attribution":"City of Portland"}]`.
+Any ArcGIS REST layer that answers `/query?f=geojson` works.
+
 ### 6. Reset
 
 ```sh
@@ -219,6 +243,7 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `GET /api/councilors/{slug}?since=&until=&q=`: one person's roll call votes, with counts of each vote value, motions moved and seconded, and how often their yes or no vote was on the side with more votes
 - `GET /api/meetings?body=&since=&until=&limit=&offset=`: meetings (one body on one date), newest first
 - `GET /api/meetings/{date}/{body}`: the documents heard at a meeting, with their motions and roll calls
+- `GET /api/locate`: whether the district lookup is set up, and its layers; `GET /api/locate?lat=45.51&lon=-122.62`: the districts, neighborhood, city, county and ZIP containing that point (503 until `civic boundaries` has run). The point is not stored or logged
 - `GET /api/facets`: statuses and document types present, for filters
 - `GET /api/config`: `{"readOnly": bool, "serverReadOnly": bool, "admin": bool, "loginEnabled": bool}` (`readOnly` is true when signed out)
 - `POST /api/login` with `{"password":"..."}`: sign in as admin (sets the session cookie; 401 for a wrong password, 429 with `Retry-After` after too many tries); `POST /api/logout`: sign out

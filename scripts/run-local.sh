@@ -4,7 +4,8 @@
 #
 #   scripts/run-local.sh              pull, build, serve
 #   scripts/run-local.sh --reparse    also re-run the parsers over stored pages first
-#   scripts/run-local.sh --setup      reparse and rebuild the catalog first (about 15 minutes)
+#   scripts/run-local.sh --setup      reparse, rebuild the catalog and download boundaries first (about 15 minutes)
+#   scripts/run-local.sh --boundaries download district/neighborhood boundaries ("Find your district")
 #   scripts/run-local.sh --set-password   choose a new admin password
 #
 # Run with --help for every option.
@@ -16,7 +17,8 @@ Usage: scripts/run-local.sh [options]
 
   --reparse     run `civic reparse` before serving (after pulling parser changes)
   --catalog     run `civic catalog` before serving (about 15 minutes; needed once)
-  --setup       both of the above
+  --boundaries  run `civic boundaries` before serving (turns on "Find your district")
+  --setup       all three of the above
   --no-pull     skip `git pull`
   --no-build    skip `docker build`
   --port N      serve on 127.0.0.1:N instead of 8080
@@ -35,6 +37,7 @@ USAGE
 
 reparse=false
 catalog=false
+boundaries=false
 pull=true
 build=true
 port=8080
@@ -44,7 +47,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --reparse) reparse=true ;;
     --catalog) catalog=true ;;
-    --setup) reparse=true; catalog=true ;;
+    --boundaries) boundaries=true ;;
+    --setup) reparse=true; catalog=true; boundaries=true ;;
     --no-pull) pull=false ;;
     --no-build) build=false ;;
     --port)
@@ -98,6 +102,11 @@ fi
 if $catalog; then
   step "civic catalog (about 15 minutes)"
   civic catalog
+fi
+
+if $boundaries; then
+  step "civic boundaries"
+  civic boundaries
 fi
 
 # Admin password: keep only its hash, never the password itself.

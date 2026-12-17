@@ -3,9 +3,11 @@
   import { formatDate, human } from '../lib/format.js';
   import { coverage, summary, joinRanges } from '../lib/coverage.svelte.js';
   import AlignmentGrid from '../lib/AlignmentGrid.svelte';
+  import LocateMe from '../lib/LocateMe.svelte';
 
   let list = $state(null);
   let error = $state('');
+  let myDistrict = $state('');
 
   getJSON('/api/councilors')
     .then((r) => (list = r.councilors))
@@ -64,6 +66,8 @@
 <h1 class="text-2xl font-semibold tracking-tight">Councilors</h1>
 <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Everyone in the roster, with the roll call votes recorded for them.</p>
 
+<LocateMe councilors={list ?? []} bind:district={myDistrict} />
+
 {#if error}
   <div class="mt-5 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">Couldn't load councilors: {error}</div>
 {:else if !list}
@@ -77,7 +81,10 @@
   </div>
 {:else}
   {#each groups as [district, members] (district)}
-    <h2 class="label mt-6">{district ? `District ${district}` : 'Other seats'}</h2>
+    <h2 class="label mt-6">
+      {district ? `District ${district}` : 'Other seats'}
+      {#if district && district === myDistrict}<span class="ml-1.5 rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 normal-case dark:bg-sky-900/60 dark:text-sky-200">Your district</span>{/if}
+    </h2>
     <ul class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {#each members as c (c.slug)}
         <li>
