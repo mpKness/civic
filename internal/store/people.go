@@ -9,11 +9,12 @@ import (
 )
 
 // Slug turns a display name into a URL path segment: "Tiffany Koyama Lane"
-// becomes "tiffany-koyama-lane".
+// becomes "tiffany-koyama-lane", and "Juan Carlos González" becomes
+// "juan-carlos-gonzalez" (accents dropped, not the letters).
 func Slug(s string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(s) {
+	for _, r := range foldAccents.Replace(strings.ToLower(s)) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 			dash = false
@@ -24,6 +25,15 @@ func Slug(s string) string {
 	}
 	return strings.TrimSuffix(b.String(), "-")
 }
+
+var foldAccents = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ä", "a", "ã", "a", "å", "a",
+	"é", "e", "è", "e", "ê", "e", "ë", "e",
+	"í", "i", "ì", "i", "î", "i", "ï", "i",
+	"ó", "o", "ò", "o", "ô", "o", "ö", "o", "õ", "o", "ø", "o",
+	"ú", "u", "ù", "u", "û", "u", "ü", "u",
+	"ñ", "n", "ç", "c", "ý", "y", "ÿ", "y", "æ", "ae", "œ", "oe", "ß", "ss",
+)
 
 // MembershipInfo is a membership with its body's name.
 type MembershipInfo struct {
@@ -73,8 +83,9 @@ func (s *Store) Members(ctx context.Context) ([]Member, error) {
 
 // VoteFilter narrows a person's voting record. Zero values mean "any".
 type VoteFilter struct {
-	Since, Until model.Date // meeting date
-	Query        string     // document number, identifier or title
+	Since, Until   model.Date // meeting date
+	Query          string     // document number, identifier or title
+	JurisdictionID model.ID   // documents of one government
 }
 
 func (f VoteFilter) where(dateCol string) (string, []any) {
@@ -93,6 +104,10 @@ func (f VoteFilter) where(dateCol string) (string, []any) {
 		where = append(where, `(d.external_id = ? OR d.title LIKE ? ESCAPE '\' OR d.short_title LIKE ? ESCAPE '\'
 			OR d.id IN (SELECT document_id FROM document_identifier WHERE value = ?))`)
 		args = append(args, q, like, like, q)
+	}
+	if f.JurisdictionID != 0 {
+		where = append(where, `d.jurisdiction_id = ?`)
+		args = append(args, f.JurisdictionID)
 	}
 	if len(where) == 0 {
 		return "", nil

@@ -179,7 +179,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	cov, err := s.store.Coverage(ctx)
+	cov, err := s.store.Coverage(ctx, store.CoverageFilter{})
 	if err != nil {
 		s.serverError(w, r, err)
 		return

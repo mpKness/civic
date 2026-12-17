@@ -1,0 +1,15 @@
+[
+  {"name": "Lynn Peterson", "sort_name": "Peterson, Lynn", "body": "Council meeting", "role": "president", "start": "2019-01-07", "end": "2026-03-13", "aliases": []},
+  {"name": "Juan Carlos González", "sort_name": "González, Juan Carlos", "body": "Council meeting", "role": "councilor", "district": "4", "start": "2019-01-07", "end": "2026-03-13", "aliases": ["Juan Carlos Gonzalez"]},
+  {"name": "Juan Carlos González", "sort_name": "González, Juan Carlos", "body": "Council meeting", "role": "president", "start": "2026-03-14", "aliases": ["Juan Carlos Gonzalez"]},
+  {"name": "Shirley Craddick", "sort_name": "Craddick, Shirley", "body": "Council meeting", "role": "councilor", "district": "1", "start": "2016-01-01", "end": "2022-12-31", "aliases": []},
+  {"name": "Ashton Simpson", "sort_name": "Simpson, Ashton", "body": "Council meeting", "role": "councilor", "district": "1", "start": "2023-01-02", "aliases": []},
+  {"name": "Christine Lewis", "sort_name": "Lewis, Christine", "body": "Council meeting", "role": "councilor", "district": "2", "start": "2019-01-07", "aliases": []},
+  {"name": "Craig Dirksen", "sort_name": "Dirksen, Craig", "body": "Council meeting", "role": "councilor", "district": "3", "start": "2016-01-01", "end": "2021-01-03", "aliases": []},
+  {"name": "Gerritt Rosenthal", "sort_name": "Rosenthal, Gerritt", "body": "Council meeting", "role": "councilor", "district": "3", "start": "2021-01-04", "aliases": []},
+  {"name": "Miles Palacios", "sort_name": "Palacios, Miles", "body": "Council meeting", "role": "councilor", "district": "4", "start": "2026-07-09", "aliases": []},
+  {"name": "Sam Chase", "sort_name": "Chase, Sam", "body": "Council meeting", "role": "councilor", "district": "5", "start": "2016-01-01", "end": "2021-01-03", "aliases": []},
+  {"name": "Mary Nolan", "sort_name": "Nolan, Mary", "body": "Council meeting", "role": "councilor", "district": "5", "start": "2021-01-04", "aliases": []},
+  {"name": "Bob Stacey", "sort_name": "Stacey, Bob", "body": "Council meeting", "role": "councilor", "district": "6", "start": "2016-01-01", "end": "2021-10-21", "aliases": []},
+  {"name": "Duncan Hwang", "sort_name": "Hwang, Duncan", "body": "Council meeting", "role": "councilor", "district": "6", "start": "2022-01-11", "aliases": []}
+]

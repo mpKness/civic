@@ -30,6 +30,7 @@ type Params struct {
 	Testimony bool
 	Files     bool
 	Refresh   bool
+	Adapter   string // one source's ID; "" crawls every source
 }
 
 // Validate checks p.
@@ -122,6 +123,7 @@ func (m *Manager) Start(p Params) (store.CrawlRun, error) {
 	run := store.CrawlRun{
 		Trigger: "web", Status: store.CrawlRunning, StartedAt: m.now().UTC(),
 		Since: p.Since, Until: p.Until, Limit: p.Limit, Testimony: p.Testimony, Files: p.Files, Refresh: p.Refresh,
+		Adapter: p.Adapter,
 	}
 	if err := m.store.InsertCrawlRun(context.Background(), &run); err != nil {
 		return store.CrawlRun{}, err
@@ -137,7 +139,7 @@ func (m *Manager) Start(p Params) (store.CrawlRun, error) {
 func (m *Manager) execute(ctx context.Context, j *job, p Params) {
 	defer m.wg.Done()
 	q := source.DiscoverQuery{Since: p.Since, Until: p.Until, Now: m.now()}
-	opts := ingest.CrawlOptions{Testimony: p.Testimony, Files: p.Files, Refresh: p.Refresh, Limit: p.Limit,
+	opts := ingest.CrawlOptions{AdapterID: p.Adapter, Testimony: p.Testimony, Files: p.Files, Refresh: p.Refresh, Limit: p.Limit,
 		Progress: func(pr ingest.Progress) {
 			m.publish(j, Event{Type: "page", URL: pr.URL, Kind: string(pr.Kind), Result: pr.Result, Err: pr.Err, Queued: pr.Queued, Counts: pr.Counts})
 		}}

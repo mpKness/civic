@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/mpKness/civic/internal/model"
@@ -36,35 +37,56 @@ type Coverage struct {
 	Documents   int
 }
 
+// CoverageFilter narrows Coverage to one government. Zero values mean all.
+type CoverageFilter struct {
+	JurisdictionID model.ID
+	Adapters       []string // adapters that feed it; crawls of every adapter count too
+}
+
 // Coverage works out what the stored data covers. today is used as the end
 // of crawls run without an end date (they reach the day they ran).
-func (s *Store) Coverage(ctx context.Context) (Coverage, error) {
+func (s *Store) Coverage(ctx context.Context, f CoverageFilter) (Coverage, error) {
 	var c Coverage
 	var complete, partial []DateRange
-	err := s.each(ctx, `SELECT status, started_at, finished_at, since, until, doc_limit FROM crawl_run WHERE status <> ?`,
-		[]any{CrawlRunning}, func(r *sql.Rows) error {
-			var status, started, finished, since, until string
-			var limit int
-			if err := r.Scan(&status, &started, &finished, &since, &until, &limit); err != nil {
-				return err
-			}
-			dr := DateRange{From: dateOf(since), To: dateOf(until)}
-			if dr.To.IsZero() {
-				dr.To = model.DateOf(timeOf(started).UTC())
-			}
-			if dr.From.IsZero() || dr.To.Before(dr.From) {
-				return nil
-			}
-			if status == CrawlSucceeded && limit == 0 {
-				complete = append(complete, dr)
-				if t := timeOf(finished); t.After(c.LastCrawled) {
-					c.LastCrawled = t
-				}
-			} else {
-				partial = append(partial, dr)
-			}
+	runs := `SELECT status, started_at, finished_at, since, until, doc_limit FROM crawl_run WHERE status <> ?`
+	runArgs := []any{CrawlRunning}
+	fetched := `SELECT MAX(fetched_at) FROM source_record`
+	var fetchedArgs []any
+	if f.JurisdictionID != 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(f.Adapters)), ",")
+		if marks == "" {
+			marks = "''"
+		}
+		runs += ` AND (adapter = '' OR adapter IN (` + marks + `))`
+		fetched += ` WHERE adapter_id IN (` + marks + `)`
+		for _, a := range f.Adapters {
+			runArgs = append(runArgs, a)
+			fetchedArgs = append(fetchedArgs, a)
+		}
+	}
+	err := s.each(ctx, runs, runArgs, func(r *sql.Rows) error {
+		var status, started, finished, since, until string
+		var limit int
+		if err := r.Scan(&status, &started, &finished, &since, &until, &limit); err != nil {
+			return err
+		}
+		dr := DateRange{From: dateOf(since), To: dateOf(until)}
+		if dr.To.IsZero() {
+			dr.To = model.DateOf(timeOf(started).UTC())
+		}
+		if dr.From.IsZero() || dr.To.Before(dr.From) {
 			return nil
-		})
+		}
+		if status == CrawlSucceeded && limit == 0 {
+			complete = append(complete, dr)
+			if t := timeOf(finished); t.After(c.LastCrawled) {
+				c.LastCrawled = t
+			}
+		} else {
+			partial = append(partial, dr)
+		}
+		return nil
+	})
 	if err != nil {
 		return c, err
 	}
@@ -80,16 +102,17 @@ func (s *Store) Coverage(ctx context.Context) (Coverage, error) {
 	}
 
 	var lo, hi sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*), MIN(la), MAX(la) FROM (SELECT `+lastActivitySQL+` AS la FROM document d) WHERE la <> ''`).
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*), MIN(la), MAX(la) FROM (SELECT `+lastActivitySQL+` AS la FROM document d
+		WHERE ? = 0 OR d.jurisdiction_id = ?) WHERE la <> ''`, f.JurisdictionID, f.JurisdictionID).
 		Scan(&c.Documents, &lo, &hi); err != nil {
 		return c, err
 	}
 	c.Activity = DateRange{From: dateOf(lo.String), To: dateOf(hi.String)}
-	var fetched sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(fetched_at) FROM source_record`).Scan(&fetched); err != nil {
+	var last sql.NullString
+	if err := s.db.QueryRowContext(ctx, fetched, fetchedArgs...).Scan(&last); err != nil {
 		return c, err
 	}
-	c.LastFetched = timeOf(fetched.String)
+	c.LastFetched = timeOf(last.String)
 	return c, nil
 }
 

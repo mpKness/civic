@@ -17,20 +17,23 @@ import (
 type MeetingFilter struct {
 	Since, Until model.Date
 	Body         string // body slug
-	Limit        int    // default 50
-	Offset       int
-	Ascending    bool // oldest first, e.g. for upcoming meetings
+	// JurisdictionID keeps one government's meetings, committees included.
+	JurisdictionID model.ID
+	Limit          int // default 50
+	Offset         int
+	Ascending      bool // oldest first, e.g. for upcoming meetings
 }
 
 // MeetingSummary is one body's meeting on one date.
 type MeetingSummary struct {
-	Date      model.Date
-	BodyID    model.ID
-	BodyName  string
-	BodySlug  string
-	AgendaURL string
-	Items     int // documents heard
-	RollCalls int
+	Date           model.Date
+	BodyID         model.ID
+	BodyName       string
+	BodySlug       string
+	JurisdictionID model.ID
+	AgendaURL      string
+	Items          int // documents heard
+	RollCalls      int
 	// From the agenda, when it has been fetched.
 	AgendaItems int       // items listed, documents or not
 	StartsAt    time.Time // first session's start; zero if unknown
@@ -38,7 +41,7 @@ type MeetingSummary struct {
 }
 
 const meetingSelect = `
-	SELECT m.date, b.id, b.name, b.slug,
+	SELECT m.date, b.id, b.name, b.slug, b.jurisdiction_id,
 		COALESCE(MAX(NULLIF(m.agenda_url, '')), ''),
 		(SELECT count(DISTINCT e.document_id) FROM document_event e JOIN meeting m2 ON m2.id = e.meeting_id
 			WHERE m2.body_id = b.id AND m2.date = m.date),
@@ -54,7 +57,7 @@ const meetingSelect = `
 func scanMeeting(r interface{ Scan(...any) error }) (MeetingSummary, error) {
 	var m MeetingSummary
 	var date, starts string
-	err := r.Scan(&date, &m.BodyID, &m.BodyName, &m.BodySlug, &m.AgendaURL, &m.Items, &m.RollCalls,
+	err := r.Scan(&date, &m.BodyID, &m.BodyName, &m.BodySlug, &m.JurisdictionID, &m.AgendaURL, &m.Items, &m.RollCalls,
 		&m.AgendaItems, &starts, &m.Status)
 	m.Date, m.StartsAt = dateOf(date), timeOf(starts)
 	return m, err
@@ -78,6 +81,10 @@ func (s *Store) ListMeetings(ctx context.Context, f MeetingFilter) ([]MeetingSum
 	if f.Body != "" {
 		where = append(where, `b.slug = ?`)
 		args = append(args, f.Body)
+	}
+	if f.JurisdictionID != 0 {
+		where = append(where, `b.jurisdiction_id = ?`)
+		args = append(args, f.JurisdictionID)
 	}
 	q := meetingSelect
 	if len(where) > 0 {
@@ -105,11 +112,13 @@ func (s *Store) ListMeetings(ctx context.Context, f MeetingFilter) ([]MeetingSum
 	return out, more, nil
 }
 
-// MeetingBodies lists the bodies that have meetings, for filter menus.
-func (s *Store) MeetingBodies(ctx context.Context) ([]model.Body, error) {
+// MeetingBodies lists the bodies that have meetings, for filter menus;
+// jurisdictionID 0 means every jurisdiction.
+func (s *Store) MeetingBodies(ctx context.Context, jurisdictionID model.ID) ([]model.Body, error) {
 	var out []model.Body
 	err := s.each(ctx, `SELECT DISTINCT b.id, b.slug, b.name, b.kind FROM body b JOIN meeting m ON m.body_id = b.id
-		ORDER BY b.parent_id IS NOT NULL, b.name`, nil, func(r *sql.Rows) error {
+		WHERE ? = 0 OR b.jurisdiction_id = ?
+		ORDER BY b.parent_id IS NOT NULL, b.name`, []any{jurisdictionID, jurisdictionID}, func(r *sql.Rows) error {
 		var b model.Body
 		if err := r.Scan(&b.ID, &b.Slug, &b.Name, &b.Kind); err != nil {
 			return err

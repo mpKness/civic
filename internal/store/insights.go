@@ -62,7 +62,7 @@ func (s *Store) IntroducedDocuments(ctx context.Context, f VoteFilter) ([]Introd
 	cond, args := f.where("first_heard")
 	q := `
 		SELECT * FROM (
-			SELECT d.external_id, d.doc_type, d.title, d.short_title, d.status, d.status_raw, d.amended_by_body,
+			SELECT d.id, d.jurisdiction_id, d.external_id, d.doc_type, d.title, d.short_title, d.status, d.status_raw, d.amended_by_body,
 				d.introduced_by_text, COALESCE(d.introduced_by_person_id, 0),
 				COALESCE((SELECT min(e.occurred_on) FROM document_event e WHERE e.document_id = d.id AND e.occurred_on <> ''), '') AS first_heard,
 				d.final_action_date
@@ -75,7 +75,8 @@ func (s *Store) IntroducedDocuments(ctx context.Context, f VoteFilter) ([]Introd
 		var d IntroducedDocument
 		var status, first, final string
 		var amended int
-		if err := r.Scan(&d.Number, &d.DocType, &d.Title, &d.ShortTitle, &status, &d.StatusRaw, &amended,
+		var id, jur model.ID
+		if err := r.Scan(&id, &jur, &d.Number, &d.DocType, &d.Title, &d.ShortTitle, &status, &d.StatusRaw, &amended,
 			&d.IntroducedBy, &d.IntroducedByID, &first, &final); err != nil {
 			return err
 		}
@@ -115,14 +116,14 @@ func Sponsors(introducedBy string, members []Member) []Sponsor {
 			}
 		}
 		sp := Sponsor{Name: item}
-		matches := 0
+		matches := map[model.ID]bool{} // a person may be listed once per membership
 		for _, m := range members {
 			if strings.EqualFold(name, strings.Join(strings.Fields(m.Person.DisplayName), " ")) {
 				sp.PersonID = m.Person.ID
-				matches++
+				matches[m.Person.ID] = true
 			}
 		}
-		if matches != 1 {
+		if len(matches) != 1 {
 			sp.PersonID = 0
 		}
 		out = append(out, sp)

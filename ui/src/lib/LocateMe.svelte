@@ -7,10 +7,14 @@
   import { getJSON } from './api.js';
   import { config } from './config.svelte.js';
   import { formatDate } from './format.js';
+  import { seatOf, isCurrent } from './seat.js';
 
   // councilors: the /api/councilors list, to name the visitor's councilors.
+  // layer: the boundary layer holding this council's districts
+  //   (council_district for Portland, metro_district for Metro).
   // district (bindable): the visitor's council district, for the page to highlight.
-  let { councilors = [], district = $bindable('') } = $props();
+  let { councilors = [], layer = 'council_district', district = $bindable('') } = $props();
+  let metro = $derived(layer === 'metro_district');
 
   const KEY = 'civic.myArea';
 
@@ -31,9 +35,10 @@
     }
   }
 
-  let council = $derived(result?.areas.find((a) => a.layer === 'council_district') ?? null);
-  let others = $derived(result?.areas.filter((a) => a.layer !== 'council_district') ?? []);
-  let mine = $derived(council ? councilors.filter((c) => c.memberships[0]?.district === council.name) : []);
+  let council = $derived(result?.areas.find((a) => a.layer === layer) ?? null);
+  let others = $derived(result?.areas.filter((a) => a.layer !== layer) ?? []);
+  // Current members only: the roster also lists past councilors for the district.
+  let mine = $derived(council ? councilors.filter((c) => isCurrent(c) && seatOf(c)?.district === council.name) : []);
   $effect(() => {
     district = council?.name ?? '';
   });
@@ -102,16 +107,21 @@
         <div>
           <h2 id="my-area" class="label">Your area</h2>
           {#if council}
-            <p class="mt-1 text-lg font-semibold">You're in District {council.name}</p>
+            <p class="mt-1 text-lg font-semibold">You're in {metro ? 'Metro Council ' : ''}District {council.name}</p>
             {#if mine.length}
               <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-                Your councilors:
+                {mine.length === 1 ? 'Your councilor:' : 'Your councilors:'}
                 {#each mine as c, i (c.slug)}{i ? (i === mine.length - 1 ? ' and ' : ', ') : ''}<a href="/councilors/{c.slug}">{c.name}</a>{/each}
               </p>
             {/if}
           {:else}
-            <p class="mt-1 text-lg font-semibold">Outside Portland's council districts</p>
-            <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">This location isn't in any of the City of Portland's four districts.</p>
+            {#if metro}
+              <p class="mt-1 text-lg font-semibold">Outside Metro's council districts</p>
+              <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">This location isn't in any of Metro's six districts, which cover the urban parts of Clackamas, Multnomah and Washington counties.</p>
+            {:else}
+              <p class="mt-1 text-lg font-semibold">Outside Portland's council districts</p>
+              <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">This location isn't in any of the City of Portland's four districts.</p>
+            {/if}
           {/if}
         </div>
         <div class="flex gap-2">
@@ -125,7 +135,7 @@
             <div>
               <dt class="text-xs text-slate-500 dark:text-slate-400">{a.label}</dt>
               <dd>
-                {a.layer === 'metro_district' ? `District ${a.name}` : a.name}{#if a.extra?.councilor}<span class="text-slate-500 dark:text-slate-400">{' · '}{a.extra.councilor}</span>{/if}
+                {a.layer === 'metro_district' || a.layer === 'council_district' ? `District ${a.name}` : a.name}{#if a.extra?.councilor}<span class="text-slate-500 dark:text-slate-400">{' · '}{a.extra.councilor}</span>{/if}
               </dd>
             </div>
           {/each}

@@ -4,7 +4,7 @@ A free, public tool for following local government: one issue across every
 meeting, motion and vote, with a source for every claim.
 
 Status: early development. This repository currently holds the ingestion
-core, a source adapter for Portland City Council documents, and a web UI
+core, source adapters for Portland City Council and Metro Council, and a web UI
 (`civic serve`) for browsing them. See
 [docs/DESIGN.md](docs/DESIGN.md) for the data model and adapter interface.
 
@@ -269,6 +269,8 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `POST /api/links/{id}` with `{"status":"approved","kind":"companion"}`: approve, reject (or `suggested` to undo) a link, optionally changing its type (cites, amends, replaces, repeals, related, companion)
 - `GET /api/areas?status=suggested|approved|rejected|all`: document-to-area links (only `approved` is public); `POST /api/areas/{id}` with `{"status":"approved"|"rejected"|"suggested"}`: decide one
 - `GET /api/documents?area=council_district:3` (or `neighborhood:Cully`, `area:Central Eastside`, `citywide:Citywide`): documents with an approved link to that area
+- `GET /api/councils`: the councils civic follows (Portland City Council, Metro Council), with their slug for `?council=`
+- `?council=<slug>` on `/api/councilors`, `/api/insights`, `/api/documents`, `/api/facets`, `/api/meetings` and `/api/coverage` limits them to that council's jurisdiction (unknown slug: 400; none: every council)
 - `GET /api/councilors`: everyone in the roster, with seat, term and number of recorded votes
 - `GET /api/councilors/{slug}?since=&until=&q=`: one person's roll call votes, with counts of each vote value, motions moved and seconded, and how often their yes or no vote was on the side with more votes
 - `GET /api/meetings?body=&since=&until=&limit=&offset=`: meetings (one body on one date), newest first
@@ -280,7 +282,7 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `GET /api/status`: build, uptime, crawl health, record counts, pending reviews, storage use and a list of things needing attention (`"status": "ok"` or `"attention"`)
 - `GET /healthz` (outside `/api`): `ok` with 200 when the database answers, 503 when it doesn't; point the container host's health check here
 - `GET /api/crawls`: the running crawl, if any, and recent history
-- `POST /api/crawls` with `{"since":"2026-11-01","until":"","limit":0,"testimony":true,"files":false,"refresh":false}`: start a crawl (409 if one is running)
+- `POST /api/crawls` with `{"since":"2026-11-01","until":"","limit":0,"testimony":true,"files":false,"refresh":false,"adapter":""}` (`adapter` picks one source; empty for all): start a crawl (409 if one is running)
 - `GET /api/crawls/{id}`: one crawl; `POST /api/crawls/{id}/cancel`: stop it
 - `GET /api/crawls/{id}/events`: live progress as server-sent events (`page` events, then `done`)
 
@@ -372,7 +374,8 @@ Everything goes in `./data` (override with `--data` or `CIVIC_DATA`):
 `civic.db` (SQLite) and `raw/` (every fetched page, addressed by SHA-256).
 
 `crawl` options: `--until`, `--no-testimony`, `--with-files` (downloads PDFs,
-some are 70 MB), `--refresh`, `--limit N`. `show --show-private` and
+some are 70 MB), `--refresh`, `--limit N`, `--adapter ID` (only one source:
+`portland-council` or `metro-council`; default every source). `show --show-private` and
 `serve --show-private` display testimony names that are withheld by default
 (in the web UI, only to the signed-in admin).
 
@@ -422,6 +425,24 @@ ignoring case and spacing. Overrides that apply to everyone belong in
 so an override about a private person gives `"sha256"` instead of `"name"`:
 the SHA-256 of the name lowercased with spaces collapsed, which
 `civic names --hash "<name>"` prints.
+
+## Metro Council
+
+Metro's votes come from its public Legistar web API
+(`https://webapi.legistar.com/v1/oregonmetro`), which returns JSON with a
+named vote for each councilor. A Metro document is built from several API
+responses (the matter, its history, attachments, sponsors and one vote list
+per decided action); every response is stored, so `civic reparse` rebuilds it
+offline. Backfill with:
+
+```sh
+civic crawl --since 2021-01-01 --adapter metro-council
+```
+
+That is roughly 640 meetings and a few thousand requests at 2 seconds each,
+so a few hours the first time. The server running the crawl needs outbound
+HTTPS to `webapi.legistar.com`. The roster (president and districts 1 to 6,
+with past members) is in `internal/source/metro/roster.json`.
 
 ## Updating the Portland roster
 

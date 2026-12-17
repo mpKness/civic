@@ -27,7 +27,7 @@ func TestCoverage(t *testing.T) {
 	run(CrawlCancelled, d(11, 5), d(11, 10), 0, dec3)    // inside a complete range: dropped
 	run(CrawlRunning, d(1, 1), d(1, 2), 0, dec3)         // still running: ignored
 
-	c, err := s.Coverage(ctx)
+	c, err := s.Coverage(ctx, CoverageFilter{})
 	must(t, err)
 	want := []DateRange{{d(9, 1), d(10, 15)}, {d(11, 1), d(12, 3)}}
 	if len(c.Complete) != 2 || c.Complete[0] != want[0] || c.Complete[1] != want[1] {

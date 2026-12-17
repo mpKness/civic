@@ -59,3 +59,12 @@ export function formatWeekday(s) {
   if (!s) return '';
   return new Date(s).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Los_Angeles' });
 }
+
+// siteOf names the site a link goes to, such as "portland.gov".
+export function siteOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'the source';
+  }
+}

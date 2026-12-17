@@ -4,6 +4,7 @@
   import { route, navigate } from '../lib/router.svelte.js';
   import { formatDate, human, today } from '../lib/format.js';
   import StatusBadge from '../lib/StatusBadge.svelte';
+  import { council, scope, many, shortPlace } from '../lib/council.svelte.js';
 
   const PAGE = 50;
   const todayStr = today();
@@ -17,7 +18,7 @@
   let area = $state(route.query.get('area') ?? '');
 
   let facets = $state({ statuses: [], docTypes: [], areas: [] });
-  const layerLabels = { council_district: 'Council districts', neighborhood: 'Neighborhoods', area: 'Areas', citywide: 'Citywide' };
+  const layerLabels = { council_district: 'Council districts', metro_district: 'Metro districts', neighborhood: 'Neighborhoods', area: 'Areas', citywide: 'Citywide' };
   let areaGroups = $derived.by(() => {
     const groups = new Map();
     for (const a of facets.areas ?? []) groups.set(a.layer, [...(groups.get(a.layer) ?? []), a]);
@@ -30,7 +31,23 @@
   let debounced = $state(q);
   let seq = 0;
 
-  getJSON('/api/facets').then((f) => (facets = f)).catch(() => {});
+  let councilScope = $derived(scope(true));
+  // Label rows with their council while every council is listed.
+  let labelled = $derived(councilScope === '' && many());
+  const councilLabel = (slug) => {
+    const c = council.list.find((c) => c.slug === slug);
+    return c ? shortPlace(c.jurisdiction) : '';
+  };
+
+  let fseq = 0;
+  $effect(() => {
+    const c = councilScope;
+    if (!council.ready) return;
+    const mine = ++fseq;
+    getJSON('/api/facets', { council: c })
+      .then((f) => mine === fseq && (facets = f))
+      .catch(() => {});
+  });
 
   $effect(() => {
     const value = q;
@@ -43,11 +60,13 @@
 
   $effect(() => {
     const f = filters;
+    const c = councilScope;
+    if (!council.ready) return;
     untrack(() => {
       const params = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
       const s = params.toString();
       navigate('/documents' + (s ? '?' + s : ''), { replace: true });
-      load(f, 0);
+      load({ ...f, council: c }, 0);
     });
   });
 
@@ -143,7 +162,7 @@
         <a href="/documents/{encodeURIComponent(d.number)}" class="group flex flex-col gap-2 px-4 py-3.5 text-inherit hover:bg-slate-50 hover:no-underline sm:flex-row sm:items-start sm:gap-4 dark:hover:bg-slate-800/50">
           <div class="flex shrink-0 items-center gap-2 sm:w-28 sm:flex-col sm:items-start sm:gap-1">
             <span class="font-mono text-sm font-medium text-slate-900 dark:text-slate-100">{d.number}</span>
-            <span class="text-xs text-slate-500 dark:text-slate-400">{human(d.docType)}</span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">{labelled && d.council ? `${councilLabel(d.council)} · ` : ''}{human(d.docType)}</span>
           </div>
           <div class="min-w-0 flex-1">
             <p class="line-clamp-2 text-sm font-medium text-slate-800 group-hover:text-sky-700 dark:text-slate-200 dark:group-hover:text-sky-400">{d.title}</p>
@@ -163,7 +182,7 @@
   </ul>
   {#if more && !loading}
     <div class="mt-4 text-center">
-      <button class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800" onclick={() => load(filters, docs.length)}>
+      <button class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800" onclick={() => load({ ...filters, council: councilScope }, docs.length)}>
         Load more
       </button>
     </div>

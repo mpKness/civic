@@ -19,21 +19,24 @@ type DocumentFilter struct {
 	// area of the city, e.g. council_district "3".
 	AreaLayer string
 	AreaName  string
-	Limit     int // default 50
-	Offset    int
+	// JurisdictionID keeps one government's documents.
+	JurisdictionID model.ID
+	Limit          int // default 50
+	Offset         int
 }
 
 // DocumentSummary is one row of a document listing.
 type DocumentSummary struct {
-	ID           model.ID
-	ExternalID   string
-	DocType      string
-	Title        string
-	ShortTitle   string
-	Status       model.DocumentStatus
-	StatusRaw    string
-	LastActivity model.Date // latest history date, else final action date
-	Events       int
+	ID             model.ID
+	JurisdictionID model.ID
+	ExternalID     string
+	DocType        string
+	Title          string
+	ShortTitle     string
+	Status         model.DocumentStatus
+	StatusRaw      string
+	LastActivity   model.Date // latest history date, else final action date
+	Events         int
 }
 
 // lastActivitySQL is the date a document was last acted on.
@@ -69,12 +72,16 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 		where = append(where, `last_activity <= ?`)
 		args = append(args, f.Until.String())
 	}
+	if f.JurisdictionID != 0 {
+		where = append(where, `d.jurisdiction_id = ?`)
+		args = append(args, f.JurisdictionID)
+	}
 	if f.AreaLayer != "" {
 		where = append(where, `d.id IN (SELECT document_id FROM document_area WHERE status = 'approved' AND layer = ? AND name = ?)`)
 		args = append(args, f.AreaLayer, f.AreaName)
 	}
 	q := `SELECT * FROM (
-		SELECT d.id, d.external_id, d.doc_type, d.title, d.status, d.status_raw, d.short_title,
+		SELECT d.id, d.jurisdiction_id, d.external_id, d.doc_type, d.title, d.status, d.status_raw, d.short_title,
 			` + lastActivitySQL + ` AS last_activity,
 			(SELECT count(*) FROM document_event e WHERE e.document_id = d.id) AS events
 		FROM document d) d`
@@ -88,7 +95,7 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 	err := s.each(ctx, q, args, func(r *sql.Rows) error {
 		var d DocumentSummary
 		var status, last string
-		if err := r.Scan(&d.ID, &d.ExternalID, &d.DocType, &d.Title, &status, &d.StatusRaw, &d.ShortTitle, &last, &d.Events); err != nil {
+		if err := r.Scan(&d.ID, &d.JurisdictionID, &d.ExternalID, &d.DocType, &d.Title, &status, &d.StatusRaw, &d.ShortTitle, &last, &d.Events); err != nil {
 			return err
 		}
 		d.Status, d.LastActivity = model.DocumentStatus(status), dateOf(last)
@@ -107,8 +114,10 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 
 // DocumentFacets returns the distinct statuses and document types present,
 // for filter menus.
-func (s *Store) DocumentFacets(ctx context.Context) (statuses, types []string, err error) {
-	err = s.each(ctx, `SELECT DISTINCT status FROM document WHERE status <> '' ORDER BY 1`, nil, func(r *sql.Rows) error {
+// jurisdictionID 0 means every government.
+func (s *Store) DocumentFacets(ctx context.Context, jurisdictionID model.ID) (statuses, types []string, err error) {
+	args := []any{jurisdictionID, jurisdictionID}
+	err = s.each(ctx, `SELECT DISTINCT status FROM document WHERE status <> '' AND (? = 0 OR jurisdiction_id = ?) ORDER BY 1`, args, func(r *sql.Rows) error {
 		var v string
 		if err := r.Scan(&v); err != nil {
 			return err
@@ -119,7 +128,7 @@ func (s *Store) DocumentFacets(ctx context.Context) (statuses, types []string, e
 	if err != nil {
 		return nil, nil, err
 	}
-	err = s.each(ctx, `SELECT DISTINCT doc_type FROM document WHERE doc_type <> '' ORDER BY 1`, nil, func(r *sql.Rows) error {
+	err = s.each(ctx, `SELECT DISTINCT doc_type FROM document WHERE doc_type <> '' AND (? = 0 OR jurisdiction_id = ?) ORDER BY 1`, args, func(r *sql.Rows) error {
 		var v string
 		if err := r.Scan(&v); err != nil {
 			return err

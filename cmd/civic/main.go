@@ -31,6 +31,7 @@ import (
 	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/rawstore"
 	"github.com/mpKness/civic/internal/source"
+	"github.com/mpKness/civic/internal/source/metro"
 	"github.com/mpKness/civic/internal/source/portland"
 	"github.com/mpKness/civic/internal/store"
 	"github.com/mpKness/civic/internal/web"
@@ -40,7 +41,7 @@ const usage = `civic: follow local government records
 
 Usage:
   civic [global flags] fetch [--refresh] <url>
-  civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N]
+  civic [global flags] crawl --since YYYY-MM-DD [--until YYYY-MM-DD] [--no-testimony] [--with-files] [--refresh] [--limit N] [--adapter ID]
   civic [global flags] catalog [<number>]
   civic [global flags] links [suggest | approve <id> [--kind K] | reject <id>] [--status S]
   civic [global flags] issues [show <slug> | approve <id> [--title T] | reject <id>] [--status S]
@@ -147,7 +148,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	f := fetch.New(st, raw, fetch.Options{UserAgent: *ua, MinInterval: *interval, Logger: log})
-	reg := source.NewRegistry(portland.New())
+	reg := source.NewRegistry(portland.New(), metro.New())
 	if *overrides == "" {
 		*overrides = filepath.Join(*dataDir, "testimony-overrides.json")
 	}

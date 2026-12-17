@@ -23,14 +23,18 @@ const testdata = "../source/portland/testdata/"
 
 // fixtureTransport serves saved pages instead of the network.
 type fixtureTransport struct {
-	mu    sync.Mutex
-	files map[string]string // URL -> fixture file
-	hits  map[string]int
+	mu     sync.Mutex
+	files  map[string]string // URL -> fixture file
+	hits   map[string]int
+	accept map[string]string // URL -> Accept header sent
 }
 
 func (f *fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
 	f.hits[r.URL.String()]++
+	if f.accept != nil {
+		f.accept[r.URL.String()] = r.Header.Get("Accept")
+	}
 	name, ok := f.files[r.URL.String()]
 	f.mu.Unlock()
 	resp := &http.Response{Request: r, Header: http.Header{"Content-Type": {"text/html"}}, StatusCode: 404, Body: io.NopCloser(strings.NewReader("not found"))}

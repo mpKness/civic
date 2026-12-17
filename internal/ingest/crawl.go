@@ -154,7 +154,7 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 			continue
 		}
 
-		req := fetch.Request{URL: item.url, AdapterID: a.Info().ID, PageKind: string(item.kind), Refresh: opts.Refresh}
+		req := fetch.Request{URL: item.url, AdapterID: a.Info().ID, PageKind: string(item.kind), Refresh: opts.Refresh, Accept: a.Info().Accept}
 		switch item.kind {
 		case source.KindDocumentIndex, source.KindAgendaIndex:
 			req.TTL, req.Refresh = opts.IndexTTL, false
@@ -178,7 +178,7 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 		if res.FromCache {
 			stats.FromCache++
 		}
-		out, err := in.Process(ctx, a, res.Record, res.Body, q)
+		out, err := in.Process(ctx, a, res.Record, res.Body, q, in.FetchParts(a, opts.Refresh && item.kind == source.KindDocument))
 		if err != nil {
 			stats.Errors = append(stats.Errors, err.Error())
 			in.Log.Warn("parse failed", "url", item.url, "err", err)
@@ -252,7 +252,7 @@ func (in *Ingester) Reparse(ctx context.Context, adapterID string) (*CrawlStats,
 			stats.Errors = append(stats.Errors, fmt.Sprintf("%s: %v", rec.URL, err))
 			continue
 		}
-		out, err := in.Process(ctx, a, rec, body, source.DiscoverQuery{})
+		out, err := in.Process(ctx, a, rec, body, source.DiscoverQuery{}, in.StoredParts())
 		if err != nil {
 			stats.Errors = append(stats.Errors, err.Error())
 			continue

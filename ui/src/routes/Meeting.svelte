@@ -1,6 +1,6 @@
 <script>
   import { getJSON } from '../lib/api.js';
-  import { formatDate, formatClock, formatWeekday, human, today } from '../lib/format.js';
+  import { formatDate, formatClock, formatWeekday, human, today, siteOf } from '../lib/format.js';
   import StatusBadge from '../lib/StatusBadge.svelte';
   import EventDetail from '../lib/EventDetail.svelte';
 
@@ -84,7 +84,7 @@
           {m.items} {m.items === 1 ? 'document' : 'documents'} heard{m.rollCalls ? ` · ${m.rollCalls} roll ${m.rollCalls === 1 ? 'call' : 'calls'}` : ''}
         {/if}
         {#if m.status}· {m.status}{/if}
-        {#if m.agendaUrl}· <a href={m.agendaUrl} target="_blank" rel="noopener">Agenda on portland.gov ↗</a>{/if}
+        {#if m.agendaUrl}· <a href={m.agendaUrl} target="_blank" rel="noopener">Agenda on {siteOf(m.agendaUrl)} ↗</a>{/if}
       </p>
     </div>
     {#if m.agenda.some((it) => hasDetail(it.event))}
@@ -116,7 +116,7 @@
                 {#if it.document}
                   <a href="/documents/{encodeURIComponent(it.document)}" class="font-mono text-sm font-medium">{it.document}</a>
                 {:else if it.documentNumber && it.sourceUrl}
-                  <a href={it.sourceUrl} target="_blank" rel="noopener" class="font-mono text-sm font-medium" title="Not crawled yet: opens portland.gov">{it.documentNumber} ↗</a>
+                  <a href={it.sourceUrl} target="_blank" rel="noopener" class="font-mono text-sm font-medium" title="Not crawled yet: opens {siteOf(it.sourceUrl)}">{it.documentNumber} ↗</a>
                 {/if}
                 {#if it.docType}<span class="text-xs text-slate-500 dark:text-slate-400">{human(it.docType)}</span>{/if}
               </div>

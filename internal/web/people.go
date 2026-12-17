@@ -22,6 +22,7 @@ type councilorSummaryJSON struct {
 
 type membershipJSON struct {
 	Body     string `json:"body"`
+	BodySlug string `json:"bodySlug"`
 	Role     string `json:"role,omitempty"`
 	District string `json:"district,omitempty"`
 	Start    string `json:"start,omitempty"`
@@ -90,19 +91,23 @@ type personVoteJSON struct {
 func memberSummary(m store.Member) councilorSummaryJSON {
 	out := councilorSummaryJSON{Name: m.Person.DisplayName, Slug: m.Slug, Memberships: []membershipJSON{}, Votes: m.Votes}
 	for _, mi := range m.Memberships {
-		out.Memberships = append(out.Memberships, membershipJSON{Body: mi.BodyName, Role: mi.Role, District: mi.District, Start: mi.Start.String(), End: mi.End.String()})
+		out.Memberships = append(out.Memberships, membershipJSON{Body: mi.BodyName, BodySlug: mi.BodySlug, Role: mi.Role, District: mi.District, Start: mi.Start.String(), End: mi.End.String()})
 	}
 	return out
 }
 
 func (s *Server) listCouncilors(w http.ResponseWriter, r *http.Request) {
+	council, ok := s.councilParam(w, r)
+	if !ok {
+		return
+	}
 	members, err := s.store.Members(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	out := councilorListJSON{Councilors: []councilorSummaryJSON{}}
-	for _, m := range members {
+	for _, m := range onCouncil(members, council) {
 		out.Councilors = append(out.Councilors, memberSummary(m))
 	}
 	writeJSON(w, http.StatusOK, out)

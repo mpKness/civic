@@ -101,7 +101,11 @@ func councilOrder(members []store.Member) []store.Member {
 func (s *Server) insights(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	var f store.VoteFilter
+	council, ok := s.councilParam(w, r)
+	if !ok {
+		return
+	}
+	f := store.VoteFilter{JurisdictionID: jurisdictionOf(council)}
 	var err error
 	if f.Since, err = optDate(q.Get("since")); err != nil {
 		s.badRequest(w, "since: "+err.Error())
@@ -126,7 +130,7 @@ func (s *Server) insights(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, buildInsights(councilOrder(all), votes, docs))
+	writeJSON(w, http.StatusOK, buildInsights(councilOrder(onCouncil(all, council)), votes, docs))
 }
 
 func buildInsights(members []store.Member, votes []store.RollCallVote, docs []store.IntroducedDocument) insightsJSON {

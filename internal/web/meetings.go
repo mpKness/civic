@@ -28,6 +28,7 @@ type meetingSummaryJSON struct {
 	Date      string `json:"date"`
 	Body      string `json:"body"`
 	BodySlug  string `json:"bodySlug"`
+	Council   string `json:"council,omitempty"` // council (body slug) of the meeting's jurisdiction
 	Path      string `json:"path"`
 	AgendaURL string `json:"agendaUrl,omitempty"`
 	Items     int    `json:"items"`
@@ -96,7 +97,11 @@ func rfc3339(t time.Time) string {
 
 func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := store.MeetingFilter{Body: q.Get("body")}
+	council, ok := s.councilParam(w, r)
+	if !ok {
+		return
+	}
+	f := store.MeetingFilter{Body: q.Get("body"), JurisdictionID: jurisdictionOf(council)}
 	var err error
 	if f.Since, err = optDate(q.Get("since")); err != nil {
 		s.badRequest(w, "since: "+err.Error())
@@ -132,14 +137,16 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	bodies, err := s.store.MeetingBodies(r.Context())
+	bodies, err := s.store.MeetingBodies(r.Context(), jurisdictionOf(council))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	out := meetingListJSON{Meetings: []meetingSummaryJSON{}, Bodies: []bodyJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
+	councils := s.councilSlugs(r)
 	for _, m := range ms {
 		sum := meetingSummary(m)
+		sum.Council = councils[m.JurisdictionID]
 		if preview > 0 && m.AgendaItems == 0 && m.Items > 0 {
 			// No agenda yet: preview the documents scheduled for the meeting.
 			items, err := s.store.MeetingItems(r.Context(), m.Date, m.BodyID)

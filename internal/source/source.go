@@ -34,6 +34,9 @@ type Info struct {
 	Name         string
 	Jurisdiction model.Jurisdiction
 	Hosts        []string // hosts this adapter may fetch from
+	// Accept, if set, replaces the fetcher's default Accept header for this
+	// adapter's requests (e.g. "application/json" for a JSON API).
+	Accept string
 }
 
 // DiscoverQuery bounds a crawl. Since/Until are meeting dates; Until zero
@@ -69,6 +72,26 @@ type Result struct {
 	Catalog []model.CatalogEntry
 	// Agendas holds parsed agenda pages.
 	Agendas []model.AgendaGraph
+}
+
+// Part is one extra stored response a Bundler needs to parse a record.
+type Part struct {
+	Record model.SourceRecord
+	Body   []byte
+}
+
+// Bundler is implemented by adapters whose sources spread one document over
+// several responses (an API's record, its history and each vote, say). The
+// ingester fetches the parts through the same polite, recorded client, so
+// every part is a source record and a reparse needs no network.
+type Bundler interface {
+	// Parts lists the URLs that rec needs besides itself. It is called
+	// again with the parts fetched so far until it lists nothing new, so a
+	// part may name further parts. A nil result means rec stands alone.
+	Parts(rec model.SourceRecord, body []byte, have []Part) ([]string, error)
+	// ParseBundle is Parse with the parts. Parts that could not be fetched
+	// are missing from parts; the adapter decides whether that is an error.
+	ParseBundle(rec model.SourceRecord, body []byte, parts []Part, q DiscoverQuery) (*Result, error)
 }
 
 // TestimonyBatch is testimony for one document, identified by the adapter's

@@ -57,6 +57,7 @@ type Request struct {
 	PageKind  string
 	Refresh   bool          // ignore the cache (still sends conditional headers)
 	TTL       time.Duration // 0: Options.PageTTL; negative: cached copies never expire
+	Accept    string        // replaces the default Accept header when set
 }
 
 // Result is a fetched (or cached) resource.
@@ -212,6 +213,9 @@ func (c *Client) Get(ctx context.Context, req Request) (*Result, error) {
 	header := http.Header{}
 	header.Set("User-Agent", c.opts.UserAgent)
 	header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+	if req.Accept != "" {
+		header.Set("Accept", req.Accept)
+	}
 	if havePrev {
 		if prev.ETag != "" {
 			header.Set("If-None-Match", prev.ETag)
