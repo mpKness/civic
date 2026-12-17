@@ -26,14 +26,23 @@ function initial() {
   }
 }
 
-getJSON('/api/councils')
-  .then((r) => {
-    council.list = r.councils ?? [];
-    if (!council.list.some((c) => c.slug === council.slug)) council.slug = council.list[0]?.slug ?? '';
-    remember(council.slug);
-  })
-  .catch(() => (council.slug = ''))
-  .finally(() => (council.ready = true));
+// refreshCouncils reloads the list. It runs on every page change, so a
+// council whose first crawl finished after the page opened shows up
+// without a reload.
+export function refreshCouncils() {
+  return getJSON('/api/councils')
+    .then((r) => {
+      const list = r.councils ?? [];
+      if (JSON.stringify(list) !== JSON.stringify(council.list)) council.list = list;
+      if (!list.some((c) => c.slug === council.slug)) council.slug = list[0]?.slug ?? '';
+      remember(council.slug);
+    })
+    .catch(() => {
+      if (!council.ready) council.slug = '';
+    })
+    .finally(() => (council.ready = true));
+}
+refreshCouncils();
 
 // A link with ?council=<slug> (such as "See the whole council's grid")
 // switches to that council.
