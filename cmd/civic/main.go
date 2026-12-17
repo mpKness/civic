@@ -6,6 +6,7 @@
 //	civic links suggest               suggest links between documents for review
 //	civic show <doc-number>           print a document with its full history
 //	civic reparse                     re-run parsers over stored pages (offline)
+//	civic boundaries                  download district and neighborhood boundaries
 //	civic serve --addr :8080           serve the web UI and JSON API
 //	civic hash-password               hash the admin password for CIVIC_ADMIN_PASSWORD_HASH
 //	civic version                     print the build version
@@ -44,6 +45,7 @@ Usage:
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
   civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
+  civic [global flags] boundaries [--layers file.json] [--refresh]
   civic [global flags] serve [--addr :8080] [--read-only] [--allow-host names] [--show-private] [--client-ip-header H]
   civic hash-password < password
   civic version
@@ -66,6 +68,7 @@ type app struct {
 	store   *store.Store
 	raw     *rawstore.Store
 	ingest  *ingest.Ingester
+	fetcher *fetch.Client
 	out     io.Writer
 	log     *slog.Logger
 }
@@ -108,7 +111,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	case "hash-password":
 		return hashPassword(os.Stdin, stdout, stderr)
-	case "fetch", "crawl", "catalog", "links", "issues", "show", "reparse", "serve", "names":
+	case "fetch", "crawl", "catalog", "links", "issues", "show", "reparse", "serve", "names", "boundaries":
 	default:
 		global.Usage()
 		return fmt.Errorf("unknown command %q", global.Arg(0))
@@ -149,7 +152,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	in := ingest.New(st, raw, f, reg, log)
 	in.Classifier = cls
-	a := &app{dataDir: *dataDir, dbPath: *dbPath, store: st, raw: raw, ingest: in, out: stdout, log: log}
+	a := &app{dataDir: *dataDir, dbPath: *dbPath, store: st, raw: raw, ingest: in, fetcher: f, out: stdout, log: log}
 
 	cmd, rest := global.Arg(0), global.Args()[1:]
 	switch cmd {
@@ -171,6 +174,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.serve(ctx, rest)
 	case "names":
 		return a.names(ctx, rest)
+	case "boundaries":
+		return a.boundaries(ctx, rest)
 	}
 	return fmt.Errorf("unknown command %q", cmd)
 }

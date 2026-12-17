@@ -40,6 +40,7 @@ type Server struct {
 	dataDir string
 	dbPath  string
 	disk    diskCache
+	bounds  *boundaries
 
 	password       *auth.Hash
 	sessions       *auth.Sessions
@@ -81,7 +82,7 @@ type Options struct {
 func New(st *store.Store, opt Options) *Server {
 	s := &Server{store: st, policy: opt.Policy, log: opt.Logger, ui: opt.UI, crawls: opt.Crawls,
 		hosts: map[string]bool{"localhost": true}, build: opt.Build, started: time.Now(), dataDir: opt.DataDir, dbPath: opt.DBPath,
-		password: opt.AdminPassword, sessions: auth.NewSessions(SessionTTL), limiter: auth.NewLimiter(), clientIPHeader: opt.ClientIPHeader}
+		bounds: &boundaries{path: boundariesPath(opt.DataDir)}, password: opt.AdminPassword, sessions: auth.NewSessions(SessionTTL), limiter: auth.NewLimiter(), clientIPHeader: opt.ClientIPHeader}
 	if s.build.GoVersion == "" {
 		s.build = ReadBuildInfo(s.build.Version)
 	}
@@ -125,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/issues/{id}/documents", s.adminOnly(s.changeIssueMember))
 	mux.HandleFunc("POST /api/issues/{id}/merge", s.adminOnly(s.mergeIssue))
 	mux.HandleFunc("POST /api/issues/{id}/delete", s.adminOnly(s.deleteIssue))
+	mux.HandleFunc("GET /api/locate", s.locate)
 	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
@@ -183,6 +185,8 @@ func securityHeaders(h http.Handler) http.Handler {
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "same-origin")
 		hd.Set("X-Frame-Options", "DENY")
+		// Only this site may ask for the visitor's location (the district lookup).
+		hd.Set("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
 		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 		h.ServeHTTP(w, r)
 	})
