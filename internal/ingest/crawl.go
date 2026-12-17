@@ -154,7 +154,7 @@ func (in *Ingester) crawlAdapter(ctx context.Context, a source.Adapter, seeds []
 			continue
 		}
 
-		req := fetch.Request{URL: item.url, AdapterID: a.Info().ID, PageKind: string(item.kind), Refresh: opts.Refresh, Accept: a.Info().Accept}
+		req := fetch.Request{URL: item.url, AdapterID: a.Info().ID, PageKind: string(item.kind), Refresh: opts.Refresh, Accept: a.Info().Accept, UserAgent: a.Info().UserAgent}
 		switch item.kind {
 		case source.KindDocumentIndex, source.KindAgendaIndex:
 			req.TTL, req.Refresh = opts.IndexTTL, false

@@ -27,6 +27,7 @@ func TestMetroCrawlBuildsDocumentsFromParts(t *testing.T) {
 	}
 	in, tr := newTestIngester(t, files)
 	tr.accept = map[string]string{}
+	tr.agent = map[string]string{}
 	in.Registry = source.NewRegistry(portland.New(), metro.New())
 
 	stats, err := in.Crawl(ctx, source.DiscoverQuery{Since: day, Until: day}, CrawlOptions{AdapterID: metro.AdapterID})
@@ -39,6 +40,13 @@ func TestMetroCrawlBuildsDocumentsFromParts(t *testing.T) {
 	for u, accept := range tr.accept {
 		if u != "https://webapi.legistar.com/robots.txt" && accept != "application/json" {
 			t.Errorf("%s sent Accept %q", u, accept)
+		}
+	}
+
+	// Legistar's firewall refuses User-Agents with a link in them.
+	for u, ua := range tr.agent {
+		if ua != metro.UserAgent {
+			t.Errorf("%s sent User-Agent %q", u, ua)
 		}
 	}
 

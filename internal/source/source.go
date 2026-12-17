@@ -37,6 +37,9 @@ type Info struct {
 	// Accept, if set, replaces the fetcher's default Accept header for this
 	// adapter's requests (e.g. "application/json" for a JSON API).
 	Accept string
+	// UserAgent, if set, replaces the fetcher's User-Agent for this source,
+	// for hosts whose firewall refuses the default one.
+	UserAgent string
 }
 
 // DiscoverQuery bounds a crawl. Since/Until are meeting dates; Until zero
