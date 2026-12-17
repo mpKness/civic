@@ -2,7 +2,7 @@
   import { onDestroy, tick } from 'svelte';
   import { getJSON, postJSON } from '../lib/api.js';
   import { config } from '../lib/config.svelte.js';
-  import { formatDate, formatTime, duration, daysAgo, human } from '../lib/format.js';
+  import { formatDate, formatTime, duration, daysAgo, monthsAgo, human } from '../lib/format.js';
 
   // Start form
   let since = $state(daysAgo(7));
@@ -15,6 +15,22 @@
   let sources = $state([]); // [{id, name}] from GET /api/crawls
   let starting = $state(false);
   let formError = $state('');
+
+  // Date presets fill "Meetings from" and clear "Meetings to". They are worked
+  // out when clicked, so a page left open overnight still picks today's range.
+  const presets = [
+    { label: 'Last week', from: () => daysAgo(7) },
+    { label: 'Last month', from: () => monthsAgo(1) },
+    { label: 'Last 3 months', from: () => monthsAgo(3) },
+    { label: 'Last year', from: () => monthsAgo(12) },
+    { label: 'Last 2 years', from: () => monthsAgo(24) },
+    { label: 'Since 2021', from: () => '2021-01-01', note: 'A full backfill takes hours.' },
+  ];
+  function applyPreset(p) {
+    since = p.from();
+    until = '';
+  }
+  let activePreset = $derived(until === '' ? presets.find((p) => p.from() === since) : undefined);
 
   // Runs
   let runs = $state([]);
@@ -222,6 +238,23 @@
 {#if config.loaded && !config.readOnly && !active}
   <form class="card mt-5 p-5" onsubmit={start}>
     <h2 class="text-base font-semibold">Start a crawl</h2>
+    <div class="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Date range presets">
+      {#each presets as p (p.label)}
+        <button
+          type="button"
+          class="rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset {activePreset === p
+            ? 'bg-sky-600 text-white ring-sky-600'
+            : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+          aria-pressed={activePreset === p}
+          onclick={() => applyPreset(p)}
+        >
+          {p.label}
+        </button>
+      {/each}
+      {#if activePreset?.note}
+        <span class="text-xs text-slate-500 dark:text-slate-400">{activePreset.note}</span>
+      {/if}
+    </div>
     <div class="mt-4 grid grid-cols-2 gap-3 {sources.length > 1 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}">
       {#if sources.length > 1}
         <label class="col-span-2 sm:col-span-1">
