@@ -64,6 +64,12 @@ type Adapter struct{}
 // New returns the adapter.
 func New() *Adapter { return &Adapter{} }
 
+// UserAgent is sent to the Legistar API instead of civic's default. Its
+// firewall (Akamai) answers 403 to any User-Agent holding a URL or words such
+// as "github", "curl" or "Go-http-client", so this one names the project
+// without a link. Checked against the live API on 2026-12-17.
+const UserAgent = "civic/0.1 (open-source council vote tracker; mpKness/civic)"
+
 // Info implements source.Adapter.
 func (*Adapter) Info() source.Info {
 	return source.Info{
@@ -72,6 +78,7 @@ func (*Adapter) Info() source.Info {
 		Jurisdiction: Jurisdiction,
 		Hosts:        []string{Host},
 		Accept:       "application/json",
+		UserAgent:    UserAgent,
 	}
 }
 

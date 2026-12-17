@@ -58,6 +58,7 @@ type Request struct {
 	Refresh   bool          // ignore the cache (still sends conditional headers)
 	TTL       time.Duration // 0: Options.PageTTL; negative: cached copies never expire
 	Accept    string        // replaces the default Accept header when set
+	UserAgent string        // replaces Options.UserAgent for this request when set
 }
 
 // Result is a fetched (or cached) resource.
@@ -207,11 +208,15 @@ func (c *Client) Get(ctx context.Context, req Request) (*Result, error) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 
-	if err := c.checkRobots(ctx, u, hs); err != nil {
+	ua := c.opts.UserAgent
+	if req.UserAgent != "" {
+		ua = req.UserAgent
+	}
+	if err := c.checkRobots(ctx, u, hs, ua); err != nil {
 		return nil, err
 	}
 	header := http.Header{}
-	header.Set("User-Agent", c.opts.UserAgent)
+	header.Set("User-Agent", ua)
 	header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
 	if req.Accept != "" {
 		header.Set("Accept", req.Accept)
@@ -350,12 +355,12 @@ func (c *Client) wait(ctx context.Context, hs *hostState) error {
 
 // checkRobots fetches robots.txt for u's host if needed and tests u.
 // Caller holds hs.mu.
-func (c *Client) checkRobots(ctx context.Context, u *url.URL, hs *hostState) error {
+func (c *Client) checkRobots(ctx context.Context, u *url.URL, hs *hostState, ua string) error {
 	if hs.robotsAt.IsZero() || c.opts.Now().Sub(hs.robotsAt) > c.opts.RobotsTTL {
 		if err := c.wait(ctx, hs); err != nil {
 			return err
 		}
-		hs.robots, hs.robotsErr = c.fetchRobots(ctx, u)
+		hs.robots, hs.robotsErr = c.fetchRobots(ctx, u, ua)
 		hs.robotsAt = c.opts.Now()
 		hs.last = c.opts.Now()
 	}
@@ -369,7 +374,7 @@ func (c *Client) checkRobots(ctx context.Context, u *url.URL, hs *hostState) err
 	if u.RawQuery != "" {
 		path += "?" + u.RawQuery
 	}
-	if !hs.robots.TestAgent(path, agentToken(c.opts.UserAgent)) {
+	if !hs.robots.TestAgent(path, agentToken(ua)) {
 		return fmt.Errorf("%w: %s", ErrDisallowed, u.String())
 	}
 	return nil
@@ -377,13 +382,13 @@ func (c *Client) checkRobots(ctx context.Context, u *url.URL, hs *hostState) err
 
 // fetchRobots follows RFC 9309: a 4xx means no restrictions; a 5xx or
 // network failure means assume everything is disallowed.
-func (c *Client) fetchRobots(ctx context.Context, u *url.URL) (*robotstxt.RobotsData, error) {
+func (c *Client) fetchRobots(ctx context.Context, u *url.URL, ua string) (*robotstxt.RobotsData, error) {
 	ru := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/robots.txt"}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ru.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", c.opts.UserAgent)
+	req.Header.Set("User-Agent", ua)
 	c.opts.Logger.Info("GET", "url", ru.String())
 	resp, err := c.opts.HTTPClient.Do(req)
 	if err != nil {

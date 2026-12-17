@@ -72,7 +72,7 @@ func (in *Ingester) FetchURL(ctx context.Context, rawURL string, refresh bool, q
 	if err != nil {
 		return nil, err
 	}
-	req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, PageKind: string(kind), Refresh: refresh, Accept: a.Info().Accept}
+	req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, PageKind: string(kind), Refresh: refresh, Accept: a.Info().Accept, UserAgent: a.Info().UserAgent}
 	if kind == source.KindFile {
 		req.TTL = -1 // published files don't change; keep them forever
 	}
@@ -95,7 +95,7 @@ type PartSource func(ctx context.Context, url string) (*fetch.Result, error)
 // are cached, rate limited and recorded like any page.
 func (in *Ingester) FetchParts(a source.Adapter, refresh bool) PartSource {
 	return func(ctx context.Context, rawURL string) (*fetch.Result, error) {
-		req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, Refresh: refresh, Accept: a.Info().Accept}
+		req := fetch.Request{URL: rawURL, AdapterID: a.Info().ID, Refresh: refresh, Accept: a.Info().Accept, UserAgent: a.Info().UserAgent}
 		if u, err := url.Parse(rawURL); err == nil {
 			if k, ok := a.Classify(u); ok {
 				req.PageKind = string(k)

@@ -27,6 +27,7 @@ type fixtureTransport struct {
 	files  map[string]string // URL -> fixture file
 	hits   map[string]int
 	accept map[string]string // URL -> Accept header sent
+	agent  map[string]string // URL -> User-Agent sent
 }
 
 func (f *fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -34,6 +35,9 @@ func (f *fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.hits[r.URL.String()]++
 	if f.accept != nil {
 		f.accept[r.URL.String()] = r.Header.Get("Accept")
+	}
+	if f.agent != nil {
+		f.agent[r.URL.String()] = r.Header.Get("User-Agent")
 	}
 	name, ok := f.files[r.URL.String()]
 	f.mu.Unlock()
