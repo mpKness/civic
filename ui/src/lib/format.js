@@ -28,6 +28,17 @@ export function daysAgo(n) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+// monthsAgo is the calendar date n months before today, clamped to the
+// month's last day (Mar 31 minus one month is Feb 28, not Mar 3).
+export function monthsAgo(n) {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth() - n, 1);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(now.getDate(), last));
+  const p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 // formatTime shows an RFC 3339 timestamp in the viewer's time zone.
 export function formatTime(s) {
   if (!s) return '';
