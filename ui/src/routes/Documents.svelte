@@ -14,8 +14,15 @@
   let type = $state(route.query.get('type') ?? '');
   let since = $state(route.query.get('since') ?? '');
   let until = $state(route.query.get('until') ?? '');
+  let area = $state(route.query.get('area') ?? '');
 
-  let facets = $state({ statuses: [], docTypes: [] });
+  let facets = $state({ statuses: [], docTypes: [], areas: [] });
+  const layerLabels = { council_district: 'Council districts', neighborhood: 'Neighborhoods', area: 'Areas', citywide: 'Citywide' };
+  let areaGroups = $derived.by(() => {
+    const groups = new Map();
+    for (const a of facets.areas ?? []) groups.set(a.layer, [...(groups.get(a.layer) ?? []), a]);
+    return [...groups];
+  });
   let docs = $state([]);
   let more = $state(false);
   let loading = $state(true);
@@ -31,7 +38,7 @@
     return () => clearTimeout(t);
   });
 
-  let filters = $derived({ q: debounced.trim(), status, type, since, until });
+  let filters = $derived({ q: debounced.trim(), status, type, area, since, until });
   let filtered = $derived(Object.values(filters).some(Boolean));
 
   $effect(() => {
@@ -61,7 +68,7 @@
   }
 
   function clear() {
-    q = debounced = status = type = since = until = '';
+    q = debounced = status = type = area = since = until = '';
   }
 </script>
 
@@ -72,7 +79,7 @@
   </div>
 </div>
 
-<div class="card mt-5 grid grid-cols-2 gap-3 p-4 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
+<div class="card mt-5 grid grid-cols-2 gap-3 p-4 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr]">
   <label class="col-span-2 lg:col-span-1">
     <span class="label">Search</span>
     <input class="input mt-1" type="search" placeholder="Title, document or ordinance number" bind:value={q} />
@@ -89,6 +96,18 @@
     <select class="input mt-1" bind:value={type}>
       <option value="">Any</option>
       {#each facets.docTypes as t (t)}<option value={t}>{human(t)}</option>{/each}
+    </select>
+  </label>
+  <label>
+    <span class="label">Area of the city</span>
+    <select class="input mt-1" bind:value={area}>
+      <option value="">Anywhere</option>
+      {#if area && !(facets.areas ?? []).some((a) => a.key === area)}<option value={area}>{area.split(':').slice(1).join(':')}</option>{/if}
+      {#each areaGroups as [layer, items] (layer)}
+        <optgroup label={layerLabels[layer] ?? layer}>
+          {#each items as a (a.key)}<option value={a.key}>{a.label} ({a.documents})</option>{/each}
+        </optgroup>
+      {/each}
     </select>
   </label>
   <label>

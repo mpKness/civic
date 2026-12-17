@@ -4,6 +4,7 @@
 //	civic crawl --since 2026-01-01    discover and ingest documents by meeting date
 //	civic catalog                     record every listed document (number, title, URL)
 //	civic links suggest               suggest links between documents for review
+//	civic places suggest              suggest areas of the city documents are about
 //	civic show <doc-number>           print a document with its full history
 //	civic reparse                     re-run parsers over stored pages (offline)
 //	civic boundaries                  download district and neighborhood boundaries
@@ -26,6 +27,7 @@ import (
 
 	"github.com/mpKness/civic/internal/fetch"
 	"github.com/mpKness/civic/internal/ingest"
+	"github.com/mpKness/civic/internal/places"
 	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/rawstore"
 	"github.com/mpKness/civic/internal/source"
@@ -42,6 +44,7 @@ Usage:
   civic [global flags] catalog [<number>]
   civic [global flags] links [suggest | approve <id> [--kind K] | reject <id>] [--status S]
   civic [global flags] issues [show <slug> | approve <id> [--title T] | reject <id>] [--status S]
+  civic [global flags] places [suggest [--offline] | approve <id> | reject <id>] [--status S]
   civic [global flags] show [--show-private] <doc-number>
   civic [global flags] reparse [--adapter ID]
   civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
@@ -70,7 +73,9 @@ type app struct {
 	ingest  *ingest.Ingester
 	fetcher *fetch.Client
 	out     io.Writer
-	log     *slog.Logger
+	// userAgent is sent with every request, including address lookups.
+	userAgent string
+	log       *slog.Logger
 }
 
 func main() {
@@ -111,7 +116,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	case "hash-password":
 		return hashPassword(os.Stdin, stdout, stderr)
-	case "fetch", "crawl", "catalog", "links", "issues", "show", "reparse", "serve", "names", "boundaries":
+	case "fetch", "crawl", "catalog", "links", "issues", "places", "show", "reparse", "serve", "names", "boundaries":
 	default:
 		global.Usage()
 		return fmt.Errorf("unknown command %q", global.Arg(0))
@@ -152,7 +157,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	in := ingest.New(st, raw, f, reg, log)
 	in.Classifier = cls
-	a := &app{dataDir: *dataDir, dbPath: *dbPath, store: st, raw: raw, ingest: in, fetcher: f, out: stdout, log: log}
+	a := &app{dataDir: *dataDir, dbPath: *dbPath, store: st, raw: raw, ingest: in, fetcher: f, out: stdout, log: log, userAgent: *ua}
+	in.AfterCrawl = func(ctx context.Context) {
+		o, err := a.placeOptions(true)
+		if err == nil {
+			var res places.Result
+			if res, err = places.Suggest(ctx, st, o); err == nil {
+				log.Info("area suggestions", "suggestions", res.Suggestions, "new", res.Added, "withdrawn", res.Removed, "looked_up", res.Looked, "failed", res.Failed)
+			}
+		}
+		if err != nil {
+			log.Warn("area suggestions failed", "err", err)
+		}
+	}
 
 	cmd, rest := global.Arg(0), global.Args()[1:]
 	switch cmd {
@@ -166,6 +183,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.links(ctx, rest)
 	case "issues":
 		return a.issues(ctx, rest)
+	case "places":
+		return a.places(ctx, rest)
 	case "show":
 		return a.show(ctx, rest)
 	case "reparse":

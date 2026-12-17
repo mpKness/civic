@@ -100,7 +100,7 @@
       : [],
   );
   let diskUsed = $derived(s?.storage.disk ? 100 - Math.round((s.storage.disk.freeBytes * 100) / s.storage.disk.totalBytes) : null);
-  let pendingTotal = $derived(s ? s.pending.links + s.pending.issues + s.pending.issueDocuments : 0);
+  let pendingTotal = $derived(s ? s.pending.links + s.pending.issues + s.pending.issueDocuments + (s.pending.areas ?? 0) : 0);
 </script>
 
 <div class="flex flex-wrap items-end justify-between gap-3">
@@ -283,6 +283,7 @@
         <li class="flex justify-between gap-3"><a href="/review?tab=links">Suggested document links</a><span class="font-medium tabular-nums">{num(s.pending.links)}</span></li>
         <li class="flex justify-between gap-3"><a href="/review">Suggested Issues</a><span class="font-medium tabular-nums">{num(s.pending.issues)}</span></li>
         <li class="flex justify-between gap-3"><a href="/review">Documents suggested for Issues</a><span class="font-medium tabular-nums">{num(s.pending.issueDocuments)}</span></li>
+        <li class="flex justify-between gap-3"><a href="/review?tab=places">Suggested places</a><span class="font-medium tabular-nums">{num(s.pending.areas ?? 0)}</span></li>
       </ul>
       {#if pendingTotal === 0}<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">Nothing waiting. New suggestions come from <code>civic links suggest</code>.</p>{/if}
     </section>

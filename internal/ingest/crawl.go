@@ -91,6 +91,9 @@ func (in *Ingester) Crawl(ctx context.Context, q source.DiscoverQuery, opts Craw
 	if stats.Documents > 0 || stats.Catalog > 0 {
 		in.suggestLinks(ctx)
 	}
+	if stats.Documents > 0 && in.AfterCrawl != nil {
+		in.AfterCrawl(ctx)
+	}
 	return stats, nil
 }
 

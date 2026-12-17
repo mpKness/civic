@@ -30,6 +30,10 @@ type Ingester struct {
 	// individuals when the source doesn't say. Nil leaves them unknown
 	// (and so withheld).
 	Classifier *privacy.Classifier
+	// AfterCrawl, if set, runs after a crawl that stored documents, after
+	// link suggestions (it refreshes area suggestions). It logs its own
+	// failures: the crawl itself succeeded.
+	AfterCrawl func(context.Context)
 
 	setup      map[string]*adapterState
 	aliasCache map[model.ID][]model.PersonAlias // by body

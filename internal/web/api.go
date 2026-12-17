@@ -35,8 +35,9 @@ type documentSummaryJSON struct {
 }
 
 type facetsJSON struct {
-	Statuses []string `json:"statuses"`
-	DocTypes []string `json:"docTypes"`
+	Statuses []string        `json:"statuses"`
+	DocTypes []string        `json:"docTypes"`
+	Areas    []areaFacetJSON `json:"areas"` // areas with approved documents
 }
 
 type documentJSON struct {
@@ -61,6 +62,8 @@ type documentJSON struct {
 	Testimony       testimonyJSON    `json:"testimony"`
 	Links           []linkJSON       `json:"links"`      // approved and suggested, both directions
 	References      []referenceJSON  `json:"references"` // what the text cites, matched or not
+	Areas           []areaJSON       `json:"areas"`      // areas of the city: approved, and suggested for the admin
+	Places          []placeJSON      `json:"places"`     // places the page names
 }
 
 type issueRefJSON struct {
@@ -177,6 +180,14 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 		DocType: q.Get("type"),
 	}
 	var err error
+	if a := q.Get("area"); a != "" {
+		layer, name, ok := strings.Cut(a, ":")
+		if !ok || layer == "" || name == "" {
+			s.badRequest(w, "area must be layer:name, e.g. council_district:3")
+			return
+		}
+		f.AreaLayer, f.AreaName = layer, name
+	}
 	if f.Since, err = optDate(q.Get("since")); err != nil {
 		s.badRequest(w, "since: "+err.Error())
 		return
@@ -214,7 +225,12 @@ func (s *Server) facets(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, facetsJSON{Statuses: nonNil(st), DocTypes: nonNil(types)})
+	areas, err := s.store.ApprovedAreas(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, facetsJSON{Statuses: nonNil(st), DocTypes: nonNil(types), Areas: areaFacets(areas)})
 }
 
 func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +285,11 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if out.Areas, err = s.documentAreas(r, g.Document.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out.Places = placesView(g.Places)
 	refs, err := s.store.ResolveReferences(ctx, g.Document.ID)
 	if err != nil {
 		s.serverError(w, r, err)

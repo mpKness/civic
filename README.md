@@ -192,6 +192,33 @@ To use other layers, pass `--layers layers.json`: a JSON list like
 `[{"id":"council_district","label":"Portland City Council district","url":"https://.../MapServer/1413","name_fields":["DISTRICT"],"number":true,"attribution":"City of Portland"}]`.
 Any ArcGIS REST layer that answers `/query?f=geojson` works.
 
+### 5c. Link documents to areas of the city (optional)
+
+Every parse records the places a document's page names: street addresses,
+streets, tax lot numbers, the city's official neighborhoods, named areas
+(Central Eastside, CEI Hub, a TIF district...), council districts, and
+"citywide". Appointments and public communications are skipped, since the
+places there are where people live. After every crawl, and on demand,
+civic turns those into suggestions:
+
+```sh
+civic places suggest      # look addresses up, place them, refresh suggestions
+civic places              # list suggestions; approve <id> / reject <id>
+```
+
+Named neighborhoods, areas and districts are suggested as written. Street
+addresses are looked up once with the free US Census geocoder (no key; the
+answer is kept in the database, so each address is asked about only once)
+and matched against the boundaries from `civic boundaries` to get their
+council district and neighborhood. Without boundaries, only named places are
+suggested. Set `CIVIC_GEOCODER=off` to never look addresses up; `--offline`
+does the same for one run, and `civic reparse` always runs offline.
+
+Approve or reject suggestions on the Review page's Places tab or on the
+document page. Approved areas show on the document ("Where in the city"), in
+the Documents page's area filter, and as "Documents about District N" on
+councilor pages. Rejected suggestions are never made again.
+
 ### 6. Reset
 
 ```sh
@@ -240,12 +267,14 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 - `GET /api/issues?status=suggested|approved|all`: issues with their documents and date range; `GET /api/issues/{slug}` adds a timeline of every document's history. Signed out, only approved issues and their approved documents are returned
 - `POST /api/issues` with `{"title":"...","documents":["2026-311"]}`: make an approved issue; `POST /api/issues/{id}` with `{"status":"approved"|"rejected","title":"...","summary":"..."}`: decide, rename or summarize; `POST /api/issues/{id}/documents` with `{"number":"2026-312","status":"approved"|"rejected"}`: add, approve or remove a document; `POST /api/issues/{id}/merge` with `{"from":12}`; `POST /api/issues/{id}/delete`
 - `POST /api/links/{id}` with `{"status":"approved","kind":"companion"}`: approve, reject (or `suggested` to undo) a link, optionally changing its type (cites, amends, replaces, repeals, related, companion)
+- `GET /api/areas?status=suggested|approved|rejected|all`: document-to-area links (only `approved` is public); `POST /api/areas/{id}` with `{"status":"approved"|"rejected"|"suggested"}`: decide one
+- `GET /api/documents?area=council_district:3` (or `neighborhood:Cully`, `area:Central Eastside`, `citywide:Citywide`): documents with an approved link to that area
 - `GET /api/councilors`: everyone in the roster, with seat, term and number of recorded votes
 - `GET /api/councilors/{slug}?since=&until=&q=`: one person's roll call votes, with counts of each vote value, motions moved and seconded, and how often their yes or no vote was on the side with more votes
 - `GET /api/meetings?body=&since=&until=&limit=&offset=`: meetings (one body on one date), newest first
 - `GET /api/meetings/{date}/{body}`: the documents heard at a meeting, with their motions and roll calls
 - `GET /api/locate`: whether the district lookup is set up, and its layers; `GET /api/locate?lat=45.51&lon=-122.62`: the districts, neighborhood, city, county and ZIP containing that point (503 until `civic boundaries` has run). The point is not stored or logged
-- `GET /api/facets`: statuses and document types present, for filters
+- `GET /api/facets`: statuses and document types present, and areas with approved documents, for filters
 - `GET /api/config`: `{"readOnly": bool, "serverReadOnly": bool, "admin": bool, "loginEnabled": bool}` (`readOnly` is true when signed out)
 - `POST /api/login` with `{"password":"..."}`: sign in as admin (sets the session cookie; 401 for a wrong password, 429 with `Retry-After` after too many tries); `POST /api/logout`: sign out
 - `GET /api/status`: build, uptime, crawl health, record counts, pending reviews, storage use and a list of things needing attention (`"status": "ok"` or `"attention"`)
@@ -355,6 +384,8 @@ some are 70 MB), `--refresh`, `--limit N`. `show --show-private` and
 - robots.txt is checked before every request.
 - Pages are cached for 24 hours and revalidated with conditional GETs; files are kept forever.
 - Dropped connections and 429/5xx responses are retried twice with backoff.
+- Address lookups (US Census geocoder) go one at a time, at least 1s apart, each
+  address once ever; lookups stop for the run after three failures in a row.
 
 A crawl of one week of Portland documents (about 40 documents with their
 testimony pages) takes about 6 minutes on first run.

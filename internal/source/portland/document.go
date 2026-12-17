@@ -108,6 +108,9 @@ func ParseDocument(rec model.SourceRecord, body []byte) (*model.DocumentGraph, [
 		self[x.Value] = true
 	}
 	g.References = extractReferences(article, self, rec.ID)
+	if !skipPlaces(d.DocType, d.Title) {
+		g.Places = extractPlaces(d.Title, placeText(article), rec.ID)
+	}
 
 	links = append(links, source.Link{URL: strings.TrimSuffix(d.CanonicalURL, "/") + "/testimony", Kind: source.KindTestimony, Follow: true, Note: docNumber})
 	return g, links, nil

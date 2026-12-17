@@ -215,6 +215,31 @@ type Reference struct {
 	SourceRecordID ID
 }
 
+// Place kinds. A place is a location a document's text names: where it
+// applies, not who was involved.
+const (
+	PlaceAddress      = "address"      // a street address, e.g. "7250 NE Lombard St"
+	PlaceTaxLot       = "taxlot"       // a county property ID, e.g. "R216764"
+	PlaceStreet       = "street"       // a street with no house number, e.g. "SE Stark St"
+	PlaceNeighborhood = "neighborhood" // one of the city's official neighborhoods
+	PlaceArea         = "area"         // a named part of the city, e.g. "Central Eastside"
+	PlaceDistrict     = "district"     // a council district, value "1" to "4"
+	PlaceCitywide     = "citywide"     // the text says it applies citywide
+)
+
+// Place is a location named in a document's page text. Adapters find them;
+// whether a document is linked to an area of the city is decided later, by
+// a person, from suggestions built on these.
+type Place struct {
+	DocumentID     ID
+	Kind           string // see Place* constants
+	Value          string // normalized, e.g. "7250 NE Lombard St", "Cully", "3"
+	Text           string // as written on the page
+	Context        string // the sentence it appears in
+	InTitle        bool   // named in the document's title: what it is about
+	SourceRecordID ID
+}
+
 // CatalogEntry is a document as a source's listing shows it, whether or not
 // its own page has been fetched. The catalog lets references to documents we
 // haven't crawled resolve to "known, not yet fetched" instead of "unknown".

@@ -119,6 +119,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/meetings/{date}/{body}", s.getMeeting)
 	mux.HandleFunc("GET /api/links", s.listLinks) // non-approved links need admin
 	mux.HandleFunc("POST /api/links/{id}", s.adminOnly(s.decideLink))
+	mux.HandleFunc("GET /api/areas", s.listAreas) // non-approved areas need admin
+	mux.HandleFunc("POST /api/areas/{id}", s.adminOnly(s.decideArea))
 	mux.HandleFunc("GET /api/issues", s.listIssues) // non-approved issues need admin
 	mux.HandleFunc("POST /api/issues", s.adminOnly(s.createIssue))
 	mux.HandleFunc("GET /api/issues/{slug}", s.getIssue)
