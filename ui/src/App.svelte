@@ -17,10 +17,18 @@
   import CoverageBar from './lib/CoverageBar.svelte';
   import { refreshCoverage } from './lib/coverage.svelte.js';
   import CouncilSwitcher from './lib/CouncilSwitcher.svelte';
-  import { council, scope, councilName } from './lib/council.svelte.js';
+  import { council, scope, councilName, refreshCouncils } from './lib/council.svelte.js';
 
   // Pages that can list every council at once.
   let allowAll = $derived(page.view === 'meetings' || page.view === 'documents');
+
+  // Catch councils added by a crawl since the page opened.
+  let firstRoute = true;
+  $effect(() => {
+    route.path;
+    if (firstRoute) firstRoute = false;
+    else refreshCouncils();
+  });
 
   $effect(() => {
     route.path;
