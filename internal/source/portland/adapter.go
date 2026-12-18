@@ -44,7 +44,7 @@ func (*Adapter) Info() source.Info {
 }
 
 // ParserVersion implements source.Adapter. Bump when parse output changes.
-func (*Adapter) ParserVersion() string { return "portland-council/4" }
+func (*Adapter) ParserVersion() string { return "portland-council/5" }
 
 // Classify implements source.Adapter.
 func (*Adapter) Classify(u *url.URL) (source.PageKind, bool) {

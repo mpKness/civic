@@ -48,6 +48,7 @@ func ParseDocument(rec model.SourceRecord, body []byte) (*model.DocumentGraph, [
 	d.IntroducedByText = joinItems(doc.Find(".field--name-field-introduced-by .field__item"))
 	d.Department = joinItems(doc.Find(".field--name-field-bureau .field__item"))
 	d.EffectiveDate = timeDate(doc.Find(".field--name-field-effective-date time").First())
+	d.Summary = summarize(text(doc.Find(".field--name-field-purpose-and-background .field__item").First()))
 
 	docNumber := text(doc.Find(".field--name-field-document-number .field__item").First())
 	if docNumber == "" {
@@ -297,4 +298,64 @@ func timeDate(s *goquery.Selection) model.Date {
 		}
 	}
 	return model.Date{}
+}
+
+// summaryMax caps the "what it does" line. Purpose statements run from one
+// sentence to several paragraphs; the first sentence or two says what the
+// document does.
+const summaryMax = 320
+
+// summarize keeps the leading sentences of a purpose statement that fit in
+// summaryMax characters, and always at least the first sentence (cut at a
+// word boundary if that alone is too long).
+func summarize(s string) string {
+	s = clean(s)
+	if s == "" {
+		return ""
+	}
+	var out string
+	rest := s
+	for rest != "" {
+		i := sentenceEnd(rest)
+		next := strings.TrimSpace(rest[:i])
+		if out != "" && len(out)+1+len(next) > summaryMax {
+			break
+		}
+		if out == "" {
+			out = next
+		} else {
+			out += " " + next
+		}
+		rest = strings.TrimSpace(rest[i:])
+		if len(out) >= summaryMax/2 {
+			break
+		}
+	}
+	if len(out) > summaryMax {
+		cut := strings.LastIndex(out[:summaryMax], " ")
+		if cut < summaryMax/2 {
+			cut = summaryMax
+		}
+		out = strings.TrimRight(out[:cut], ",;: ") + "…"
+	}
+	return out
+}
+
+// sentenceEnd returns the index just past the first sentence in s: a ".",
+// "!" or "?" followed by a space and a capital letter or digit, or the end.
+// Abbreviations such as "St." or "No." followed by a capitalized word can
+// end a sentence early; that only makes the summary shorter.
+func sentenceEnd(s string) int {
+	for i := 0; i < len(s)-2; i++ {
+		switch s[i] {
+		case '.', '!', '?':
+			if s[i+1] == ' ' {
+				c := s[i+2]
+				if (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+					return i + 1
+				}
+			}
+		}
+	}
+	return len(s)
 }

@@ -3,6 +3,11 @@
   import { formatDate, formatClock, formatWeekday, human, today, siteOf } from '../lib/format.js';
   import StatusBadge from '../lib/StatusBadge.svelte';
   import EventDetail from '../lib/EventDetail.svelte';
+  import Avatar from '../lib/Avatar.svelte';
+  import TopicTag from '../lib/TopicTag.svelte';
+  import OutcomePill from '../lib/OutcomePill.svelte';
+  import VoteBar from '../lib/VoteBar.svelte';
+  import { outcomeWords, outcomeDot } from '../lib/outcome.js';
 
   let { date, body } = $props();
 
@@ -44,6 +49,32 @@
     if (!s?.startsAt) return 'Session';
     return `${formatWeekday(s.startsAt)} ${formatClock(s.startsAt)}`;
   }
+
+  // The item's main vote as a tally: the last roll call not on an amendment.
+  function tallyOf(e) {
+    if (!e) return null;
+    const rcs = [...e.motions.filter((x) => !x.amendment).flatMap((x) => x.rollCalls), ...e.rollCalls];
+    const rc = rcs.at(-1);
+    if (!rc) return null;
+    const t = { yes: 0, no: 0, absent: 0, other: 0 };
+    for (const g of rc.groups) {
+      const k = g.value === 'yes' || g.value === 'no' ? g.value : g.value === 'absent' || g.value === 'excused' ? 'absent' : 'other';
+      t[k] += g.names.length;
+    }
+    return t;
+  }
+  const outcomeOrder = ['passed', 'failed', 'advanced', 'delayed', 'referred', 'withdrawn', 'heard'];
+  let results = $derived(m ? outcomeOrder.filter((k) => m.outcomes?.[k]).map((k) => ({ key: k, n: m.outcomes[k] })) : []);
+  let present = $derived(m ? m.attendance.filter((a) => a.present) : []);
+  let absent = $derived(m ? m.attendance.filter((a) => !a.present) : []);
+  let closeDocs = $derived(m ? new Set(m.closeVotes.map((c) => c.document)) : new Set());
+  let portland = $derived(m && m.council !== 'metro-council');
+
+  // Show all items, only those with a vote, or only close votes.
+  let show = $state('all');
+  const voted = (it) => !!tallyOf(it.event);
+  const keep = (it) => show === 'all' || (show === 'votes' ? voted(it) : closeDocs.has(it.document));
+  let shownSections = $derived(sections.map((s) => ({ ...s, items: s.items.filter(([, it]) => keep(it)) })).filter((s) => s.items.length));
 
   let allOpen = $derived(m ? m.agenda.every((it, i) => open[i] || !hasDetail(it.event)) : false);
   function toggleAll() {
@@ -99,7 +130,54 @@
     </p>
   {/if}
 
-  {#each sections as s, si (si)}
+  {#if !upcoming && (results.length || m.attendance.length)}
+    <section class="card mt-5 grid gap-px overflow-hidden bg-slate-100 md:grid-cols-[1.3fr_1fr] dark:bg-slate-800">
+      <div class="bg-white p-4 dark:bg-slate-900">
+        <p class="label">What happened</p>
+        {#if results.length}
+          <p class="mt-1.5 text-lg font-semibold">{results.map((r) => `${r.n} ${outcomeWords[r.key]}`).join(', ')}</p>
+          <div class="mt-2 flex flex-wrap gap-1" aria-hidden="true">
+            {#each results as r (r.key)}{#each Array(r.n) as _, i (i)}<span class="size-2.5 rounded-full {outcomeDot[r.key]}"></span>{/each}{/each}
+          </div>
+        {:else}
+          <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-400">No outcomes recorded.</p>
+        {/if}
+        <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          {m.rollCallCount} roll {m.rollCallCount === 1 ? 'call' : 'calls'}{m.closeVotes.length ? ` · ${m.closeVotes.length} close ${m.closeVotes.length === 1 ? 'vote' : 'votes'}` : ''}
+        </p>
+      </div>
+      {#if m.attendance.length}
+        <div class="bg-white p-4 dark:bg-slate-900">
+          <p class="label">Who was there <span class="normal-case">· {present.length} of {m.attendance.length}</span></p>
+          <ul class="mt-2 flex flex-wrap gap-1.5">
+            {#each m.attendance as a (a.name)}
+              <li title="{a.name}{a.present ? '' : ': absent'}">
+                <a href={a.slug ? '/councilors/' + a.slug : undefined} class="hover:no-underline"><Avatar name={a.name} photo={a.photo} district={a.district} size="sm" faded={!a.present} /></a>
+              </li>
+            {/each}
+          </ul>
+          {#if absent.length}<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Absent: {absent.map((a) => a.short).join(', ')}</p>{/if}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  {#if portland}
+    <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {#if upcoming}<a href="https://www.portland.gov/auditor/council-clerk/engage-council" target="_blank" rel="noopener">How to testify ↗</a>{/if}
+      <a href="https://www.youtube.com/playlist?list=PL4m94lCOY10kcH-ufAjNIh1ntElCElA4_" target="_blank" rel="noopener">{upcoming ? 'Watch live' : 'Watch recordings'} on the City's YouTube ↗</a>
+    </p>
+  {/if}
+
+  {#if !upcoming && m.agenda.some(voted)}
+    <div class="mt-5 flex gap-1.5">
+      <button class="chip {show === 'all' ? 'chip-on' : ''}" onclick={() => (show = 'all')}>All items</button>
+      <button class="chip {show === 'votes' ? 'chip-on' : ''}" onclick={() => (show = 'votes')}>Votes only</button>
+      {#if m.closeVotes.length}<button class="chip {show === 'close' ? 'chip-on' : ''}" onclick={() => (show = 'close')}>Close votes</button>{/if}
+    </div>
+  {/if}
+
+  {#each shownSections as s, si (si)}
     {#if multiSession && s.first}
       <h2 class="mt-8 border-b border-slate-200 pb-1 text-base font-semibold dark:border-slate-800">
         {sessionLabel(m.sessions[s.session])}{#if m.sessions[s.session]?.status}<span class="ml-2 text-sm font-normal text-slate-500 dark:text-slate-400">{m.sessions[s.session].status}</span>{/if}
@@ -121,8 +199,15 @@
                 {#if it.docType}<span class="text-xs text-slate-500 dark:text-slate-400">{human(it.docType)}</span>{/if}
               </div>
               <div class="min-w-0 flex-1">
+                {#if it.topic || it.emergency}
+                  <div class="mb-1 flex flex-wrap gap-1.5">
+                    <TopicTag topic={it.topic} />
+                    {#if it.emergency}<span class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-300">Emergency</span>{/if}
+                  </div>
+                {/if}
                 {#if it.document}
                   <a href="/documents/{encodeURIComponent(it.document)}" class="line-clamp-2 text-sm font-medium text-slate-800 dark:text-slate-200">{it.shortTitle || it.title}</a>
+                  {#if it.summary}<p class="mt-0.5 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">{it.summary}</p>{/if}
                 {:else}
                   <p class="line-clamp-2 text-sm font-medium text-slate-800 dark:text-slate-200">{it.title || it.section || "Agenda item"}</p>
                 {/if}
@@ -149,7 +234,12 @@
                 {/if}
                 {#if open[i] && it.event}<EventDetail e={it.event} />{/if}
               </div>
-              {#if it.document}
+              {#if it.event?.outcome && !(upcoming && !it.event.actionRaw)}
+                <div class="flex w-36 shrink-0 flex-col items-start gap-1.5 sm:items-end">
+                  <OutcomePill key={it.event.outcome} label={it.event.outcomeLabel} title={it.event.actionRaw} />
+                  <VoteBar tally={tallyOf(it.event)} class="w-full" />
+                </div>
+              {:else if it.document}
                 <StatusBadge status={it.status} text={it.statusRaw} />
               {:else if it.documentNumber}
                 <span class="shrink-0 self-start rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-400">not crawled</span>

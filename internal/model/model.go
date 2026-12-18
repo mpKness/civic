@@ -195,10 +195,13 @@ type Document struct {
 	IntroducedByText     string
 	IntroducedByPersonID ID
 	Department           string
-	FinalActionDate      Date
-	EffectiveDate        Date
-	CanonicalURL         string
-	SourceRecordID       ID
+	// Summary is a sentence or two on what the document does, from the
+	// source's own purpose statement; "" when the source gives none.
+	Summary         string
+	FinalActionDate Date
+	EffectiveDate   Date
+	CanonicalURL    string
+	SourceRecordID  ID
 }
 
 // DocumentIdentifier is one of possibly several numbers a document carries.

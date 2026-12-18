@@ -262,6 +262,17 @@ func (in *Ingester) save(ctx context.Context, a source.Adapter, st *adapterState
 	return nil
 }
 
+// SeedRosters stores every adapter's jurisdiction and roster, as a crawl
+// does before its first page.
+func (in *Ingester) SeedRosters(ctx context.Context) error {
+	for _, a := range in.Registry.All() {
+		if _, err := in.prepare(ctx, a); err != nil {
+			return fmt.Errorf("%s: %w", a.Info().ID, err)
+		}
+	}
+	return nil
+}
+
 // prepare stores the adapter's jurisdiction and roster once per run.
 func (in *Ingester) prepare(ctx context.Context, a source.Adapter) (*adapterState, error) {
 	id := a.Info().ID
@@ -306,6 +317,11 @@ func (in *Ingester) seedRosterEntry(ctx context.Context, a source.Adapter, st *a
 		}
 	}
 	delete(in.aliasCache, body.ID) // reload on next use
+	if e.Page != "" {
+		if err := in.Store.SetPhotoPage(ctx, p.ID, e.Page, e.PhotoCredit); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

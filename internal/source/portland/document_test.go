@@ -42,6 +42,7 @@ func TestDocumentHeader(t *testing.T) {
 		{"document_number", g.Identifier("document_number"), "2026-312"},
 		{"ordinance_number", g.Identifier("ordinance_number"), "192251"},
 		{"short title", d.ShortTitle, ""},
+		{"summary", d.Summary, "The purpose of the proposed regulations is to support risk reduction and management in the CEI Hub by requiring bulk fuel terminals to reduce their storage capacity by at least 20 percent by December 1, 2036."},
 	}
 	for _, c := range checks {
 		if c.got != c.want {
@@ -349,5 +350,29 @@ func TestPendingEmergencyOrdinance(t *testing.T) {
 	}
 	if len(g.Events) != 1 || g.Events[0].Event.OccurredOn.String() != "2026-12-03" || len(g.Events[0].Motions) != 0 {
 		t.Errorf("events = %+v", g.Events)
+	}
+}
+
+func TestSummarize(t *testing.T) {
+	long := strings.Repeat("word ", 100)
+	cases := []struct{ in, want string }{
+		{"", ""},
+		{"This ordinance does one thing.", "This ordinance does one thing."},
+		{"First sentence here. Second one. Third.", "First sentence here. Second one. Third."},
+		{"Short. " + long, "Short. " + strings.TrimSpace(long[:summaryMax-len("Short. ")-4]) + "…"},
+	}
+	for _, c := range cases {
+		got := summarize(c.in)
+		if len(got) > summaryMax+len("…") {
+			t.Errorf("summarize(%.30q) is %d long", c.in, len(got))
+		}
+		if c.want != "" && c.in != "Short. "+long && got != c.want {
+			t.Errorf("summarize(%.30q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	// Stops after the sentence that reaches half the cap.
+	a := strings.Repeat("a", 170) + "."
+	if got := summarize(a + " Next sentence. And more."); got != a {
+		t.Errorf("summarize kept more than needed: %q", got)
 	}
 }

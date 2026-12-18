@@ -33,12 +33,14 @@ type documentSummaryJSON struct {
 	LastActivity string `json:"lastActivity"`
 	Events       int    `json:"events"`
 	Council      string `json:"council,omitempty"` // council (body slug) of the document's jurisdiction
+	glanceFields
 }
 
 type facetsJSON struct {
-	Statuses []string        `json:"statuses"`
-	DocTypes []string        `json:"docTypes"`
-	Areas    []areaFacetJSON `json:"areas"` // areas with approved documents
+	Statuses []string         `json:"statuses"`
+	DocTypes []string         `json:"docTypes"`
+	Areas    []areaFacetJSON  `json:"areas"`  // areas with approved documents
+	Topics   []topicCountJSON `json:"topics"` // topics with documents, most first
 }
 
 type documentJSON struct {
@@ -52,8 +54,16 @@ type documentJSON struct {
 	AmendedByBody   bool             `json:"amendedByBody"`
 	IntroducedBy    string           `json:"introducedBy,omitempty"`
 	Department      string           `json:"department,omitempty"`
+	Summary         string           `json:"summary,omitempty"`
+	Topic           *topicJSON       `json:"topic,omitempty"`
+	Emergency       bool             `json:"emergency,omitempty"`
+	CleanTitle      string           `json:"cleanTitle,omitempty"` // title without the emergency mark
 	FinalActionDate string           `json:"finalActionDate,omitempty"`
 	EffectiveDate   string           `json:"effectiveDate,omitempty"`
+	Tally           *tallyJSON       `json:"tally,omitempty"` // latest main roll call
+	FirstHeard      string           `json:"firstHeard,omitempty"`
+	Next            string           `json:"next,omitempty"` // next scheduled date
+	SecondReading   bool             `json:"secondReading,omitempty"`
 	SourceURL       string           `json:"sourceUrl,omitempty"`
 	Council         string           `json:"council,omitempty"` // council (body slug) of the document's jurisdiction
 	FetchedAt       string           `json:"fetchedAt,omitempty"`
@@ -100,6 +110,8 @@ type eventJSON struct {
 	Meeting    string         `json:"meeting,omitempty"` // UI path of the meeting page
 	Action     string         `json:"action"`
 	ActionRaw  string         `json:"actionRaw"`
+	Outcome    string         `json:"outcome"`      // plain bucket: passed, failed, delayed, advanced, referred, withdrawn, heard
+	Label      string         `json:"outcomeLabel"` // plain word for the outcome
 	Motions    []motionJSON   `json:"motions"`
 	RollCalls  []rollCallJSON `json:"rollCalls"` // not tied to a motion
 	Notes      []string       `json:"notes"`
@@ -211,21 +223,103 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "offset must be 0 or more")
 		return
 	}
-	docs, more, err := s.store.ListDocuments(r.Context(), f)
+	switch q.Get("view") {
+	case "":
+	case "upcoming":
+		// Scheduled after today: the latest history entry is in the future.
+		if t := addDays(today(), 1); f.Since.Before(t) {
+			f.Since = t
+		}
+	case "emergency":
+		f.Emergency = true
+	case "close":
+		f.CloseVotes, f.CloseMargin = true, closeMargin
+	default:
+		s.badRequest(w, "view must be upcoming, emergency or close")
+		return
+	}
+	topic := q.Get("topic")
+	var docs []store.DocumentSummary
+	var more bool
+	if topic == "" {
+		docs, more, err = s.store.ListDocuments(r.Context(), f)
+	} else {
+		docs, more, err = s.documentsOnTopic(r, f, topic)
+	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	out := documentListJSON{Documents: []documentSummaryJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
 	councils := s.councilSlugs(r)
+	ids := make([]model.ID, 0, len(docs))
+	for _, d := range docs {
+		ids = append(ids, d.ID)
+	}
+	glances, err := s.store.DocumentGlances(r.Context(), ids, today())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	for _, d := range docs {
 		out.Documents = append(out.Documents, documentSummaryJSON{
 			Number: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
 			Status: string(d.Status), StatusRaw: d.StatusRaw, LastActivity: d.LastActivity.String(), Events: d.Events,
-			Council: councils[d.JurisdictionID],
+			Council: councils[d.JurisdictionID], glanceFields: glanceOf(d.DocType, d.Title, d.ShortTitle, glances[d.ID]),
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// documentsOnTopic returns f's page of documents on topic. Topics are
+// worked out in Go, not stored, so this reads every matching row; there are
+// a few thousand documents at most.
+func (s *Server) documentsOnTopic(r *http.Request, f store.DocumentFilter, topic string) ([]store.DocumentSummary, bool, error) {
+	limit, offset := f.Limit, f.Offset
+	f.Limit, f.Offset = allRows, 0
+	all, _, err := s.store.ListDocuments(r.Context(), f)
+	if err != nil {
+		return nil, false, err
+	}
+	var kept []store.DocumentSummary
+	for _, d := range all {
+		_, clean := emergencyTitle(d.DocType, d.Title)
+		if k, _ := topicFor(d.Department, clean); k == topic {
+			kept = append(kept, d)
+		}
+	}
+	if offset >= len(kept) {
+		return nil, false, nil
+	}
+	end := min(offset+limit, len(kept))
+	return kept[offset:end], len(kept) > end, nil
+}
+
+// allRows is a limit that reads every row.
+const allRows = 1 << 30
+
+// topicCounts counts f's documents by topic, most first.
+func (s *Server) topicCounts(r *http.Request, f store.DocumentFilter) ([]topicCountJSON, error) {
+	f.Limit, f.Offset = allRows, 0
+	all, _, err := s.store.ListDocuments(r.Context(), f)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for _, d := range all {
+		_, clean := emergencyTitle(d.DocType, d.Title)
+		if k, _ := topicFor(d.Department, clean); k != "" {
+			counts[k]++
+		}
+	}
+	out := []topicCountJSON{}
+	for _, t := range topicLabels() {
+		if n := counts[t.Key]; n > 0 {
+			out = append(out, topicCountJSON{topicJSON: t, Count: n})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Count > out[j].Count })
+	return out, nil
 }
 
 func (s *Server) facets(w http.ResponseWriter, r *http.Request) {
@@ -243,7 +337,12 @@ func (s *Server) facets(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, facetsJSON{Statuses: nonNil(st), DocTypes: nonNil(types), Areas: areaFacets(areas)})
+	topics, err := s.topicCounts(r, store.DocumentFilter{JurisdictionID: jurisdictionOf(council)})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, facetsJSON{Statuses: nonNil(st), DocTypes: nonNil(types), Areas: areaFacets(areas), Topics: topics})
 }
 
 func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
@@ -304,6 +403,12 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Places = placesView(g.Places)
+	if gl, err := s.store.DocumentGlances(ctx, []model.ID{g.Document.ID}, today()); err == nil {
+		if x := gl[g.Document.ID]; x != nil {
+			f := glanceOf(g.Document.DocType, g.Document.Title, g.Document.ShortTitle, x)
+			out.Tally, out.FirstHeard, out.Next, out.SecondReading = f.Tally, f.FirstHeard, f.Next, f.SecondReading
+		}
+	}
 	refs, err := s.store.ResolveReferences(ctx, g.Document.ID)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -338,6 +443,13 @@ func (s *Server) documentView(g *model.DocumentGraph, names map[model.ID]string,
 		Identifiers: []identifierJSON{}, Issues: []issueRefJSON{}, Events: []eventJSON{},
 		Amendments: []amendmentJSON{}, Files: []fileJSON{},
 	}
+	out.Summary = d.Summary
+	var clean string
+	out.Emergency, clean = emergencyTitle(d.DocType, d.Title)
+	if clean != d.Title {
+		out.CleanTitle = clean
+	}
+	out.Topic = topicOf(d.Department, clean)
 	for _, x := range g.Identifiers {
 		out.Identifiers = append(out.Identifiers, identifierJSON{Label: identifierLabel(x.Scheme), Value: x.Value})
 	}
@@ -394,6 +506,7 @@ func eventView(e model.EventGraph, names map[model.ID]string, bodies map[model.I
 		Action: string(e.Event.Action), ActionRaw: e.Event.ActionRaw,
 		Motions: []motionJSON{}, RollCalls: []rollCallJSON{}, Notes: []string{},
 	}
+	ev.Outcome, ev.Label = outcomeOf(e.Event.Action)
 	if e.Meeting != nil {
 		ev.AgendaURL = agendaURL(e.Meeting.AgendaURL)
 		if b, ok := bodies[e.Meeting.BodyID]; ok && !e.Meeting.Date.IsZero() {

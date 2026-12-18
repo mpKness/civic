@@ -261,7 +261,9 @@ http://localhost:5173 and forwards `/api` to `civic serve`.
 
 `civic serve` answers JSON under `/api`:
 
-- `GET /api/documents?q=&status=&type=&since=&until=&limit=&offset=`: list, most recent activity first
+- `GET /api/week?start=YYYY-MM-DD`: one week at a glance (Monday to Sunday, this week by default): meetings with outcome counts, decisions with plain outcomes and tallies, close votes, new documents, topics and the next meeting. Outcomes come from recorded actions, never from the tally
+- `GET /api/documents?q=&status=&type=&since=&until=&view=&topic=&limit=&offset=`: list, most recent activity first, each with a topic, emergency flag, "what it does" summary, main tally and next scheduled date; `view=upcoming|emergency|close` and `topic=housing` (see `/api/facets`) narrow it
+- `GET /api/photos/{slug}`: a councilor's stored headshot (404 when there is none)
 - `GET /api/documents/{number}`: one document by document or ordinance number, with history, roll calls, amendments, files, testimony (names filtered by the privacy policy), its approved links (and suggested ones for the admin), and the references in its text (stored, listed, unmatched or code)
 - `GET /api/links?status=suggested|approved|rejected|all&limit=&offset=`: links between documents, best suggestions first, with counts by status (anything but `approved` needs the admin)
 - `GET /api/issues?status=suggested|approved|all`: issues with their documents and date range; `GET /api/issues/{slug}` adds a timeline of every document's history. Signed out, only approved issues and their approved documents are returned
@@ -365,6 +367,7 @@ civic fetch https://www.portland.gov/council/documents/ordinance/title-17-bulk-f
 civic show 2026-312          # or by ordinance number: civic show 192251
 civic crawl --since 2026-01-01
 civic reparse                # re-run parsers over stored pages, no network
+civic photos                 # fetch councilor headshots once (--refresh to fetch again)
 civic names                  # testimony names and how each is shown publicly
 civic serve                  # web UI on http://127.0.0.1:8080 (--addr :8080 to listen on all interfaces, --read-only to turn off crawl controls)
 civic hash-password          # hash the admin password for CIVIC_ADMIN_PASSWORD_HASH
@@ -443,6 +446,16 @@ That is roughly 640 meetings and a few thousand requests at 2 seconds each,
 so a few hours the first time. The server running the crawl needs outbound
 HTTPS to `webapi.legistar.com`. The roster (president and districts 1 to 6,
 with past members) is in `internal/source/metro/roster.json`.
+
+## Councilor photos
+
+`civic photos` (also run after every crawl, for anyone still missing one)
+fetches each Portland councilor's square headshot from their portland.gov
+page, named under `page` in `internal/source/portland/roster.json`, and keeps
+a copy in the database. The UI serves that copy from `/api/photos/{slug}`, so
+visitors' browsers never contact portland.gov, and credits it ("Photo: City of
+Portland", linking to the source page). Anyone without a photo is shown with
+initials on their district's color; Metro has no headshots on its site yet.
 
 ## Updating the Portland roster
 

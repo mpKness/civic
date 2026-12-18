@@ -25,19 +25,20 @@ func (s *Store) SaveDocument(ctx context.Context, g *model.DocumentGraph) error 
 		err := tx.QueryRowContext(ctx, `
 			INSERT INTO document(jurisdiction_id, adapter_id, external_id, doc_type, title, short_title, status, status_raw,
 				amended_by_body, introduced_by_text, introduced_by_person_id, department, final_action_date, effective_date,
-				canonical_url, source_record_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				canonical_url, source_record_id, summary)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(adapter_id, external_id) DO UPDATE SET
 				jurisdiction_id = excluded.jurisdiction_id, doc_type = excluded.doc_type, title = excluded.title,
 				short_title = excluded.short_title, status = excluded.status, status_raw = excluded.status_raw,
 				amended_by_body = excluded.amended_by_body, introduced_by_text = excluded.introduced_by_text,
 				introduced_by_person_id = excluded.introduced_by_person_id, department = excluded.department,
 				final_action_date = excluded.final_action_date, effective_date = excluded.effective_date,
-				canonical_url = excluded.canonical_url, source_record_id = excluded.source_record_id
+				canonical_url = excluded.canonical_url, source_record_id = excluded.source_record_id,
+				summary = excluded.summary
 			RETURNING id`,
 			d.JurisdictionID, d.AdapterID, d.ExternalID, d.DocType, d.Title, d.ShortTitle, string(d.Status), d.StatusRaw,
 			boolInt(d.AmendedByBody), d.IntroducedByText, nullID(d.IntroducedByPersonID), d.Department,
-			d.FinalActionDate.String(), d.EffectiveDate.String(), d.CanonicalURL, d.SourceRecordID).Scan(&d.ID)
+			d.FinalActionDate.String(), d.EffectiveDate.String(), d.CanonicalURL, d.SourceRecordID, d.Summary).Scan(&d.ID)
 		if err != nil {
 			return fmt.Errorf("upsert document: %w", err)
 		}
@@ -257,10 +258,10 @@ func (s *Store) LoadDocument(ctx context.Context, id model.ID) (*model.DocumentG
 	var final, eff string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id, jurisdiction_id, adapter_id, external_id, doc_type, title, short_title, status, status_raw, amended_by_body,
-			introduced_by_text, introduced_by_person_id, department, final_action_date, effective_date, canonical_url, source_record_id
+			introduced_by_text, introduced_by_person_id, department, final_action_date, effective_date, canonical_url, source_record_id, summary
 		FROM document WHERE id = ?`, id).Scan(&d.ID, &d.JurisdictionID, &d.AdapterID, &d.ExternalID, &d.DocType, &d.Title,
 		&d.ShortTitle, &status, &d.StatusRaw, &amended, &d.IntroducedByText, &introBy, &d.Department, &final, &eff,
-		&d.CanonicalURL, &d.SourceRecordID)
+		&d.CanonicalURL, &d.SourceRecordID, &d.Summary)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

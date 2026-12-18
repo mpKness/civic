@@ -159,6 +159,10 @@ type RosterEntry struct {
 	Start    string   `json:"start"`         // YYYY-MM-DD
 	End      string   `json:"end,omitempty"` // YYYY-MM-DD, empty if current
 	Aliases  []string `json:"aliases"`       // e.g. surnames used in vote lists
+	// Page is the person's official profile page, where their headshot is
+	// taken from; PhotoCredit is shown with it. Both optional.
+	Page        string `json:"page,omitempty"`
+	PhotoCredit string `json:"photo_credit,omitempty"`
 }
 
 // Rostered is implemented by adapters that ship a roster of officials.

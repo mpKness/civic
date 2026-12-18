@@ -4,6 +4,11 @@
   import { formatDate, human } from '../lib/format.js';
   import { navigate } from '../lib/router.svelte.js';
   import DocRef from '../lib/DocRef.svelte';
+  import TopicTag from '../lib/TopicTag.svelte';
+  import OutcomePill from '../lib/OutcomePill.svelte';
+  import VoteBar from '../lib/VoteBar.svelte';
+  import PersonName from '../lib/PersonName.svelte';
+  import { docOutcome, outcomeDot, shortDate } from '../lib/outcome.js';
 
   let { slug } = $props();
 
@@ -69,6 +74,25 @@
 
   let approved = $derived(issue ? issue.documents.filter((d) => d.status === 'approved') : []);
   let additions = $derived(issue ? issue.documents.filter((d) => d.status !== 'approved') : []);
+  let g = $derived(issue?.glance);
+  // A one-sentence story from the recorded facts.
+  let story = $derived.by(() => {
+    if (!issue || !g) return '';
+    const n = approved.length;
+    const parts = [`${n} ${n === 1 ? 'document' : 'documents'}`];
+    if (g.meetings) parts.push(`across ${g.meetings} ${g.meetings === 1 ? 'meeting' : 'meetings'}`);
+    if (issue.firstDate) parts.push(`since ${formatDate(issue.firstDate)}`);
+    let out = parts.join(' ') + '.';
+    if (g.latest) out += ` Latest: ${g.latestLabel.toLowerCase()}${g.latestDate ? ' on ' + formatDate(g.latestDate) : ''}.`;
+    if (g.next) out += ` Next up ${formatDate(g.next)}.`;
+    else if (g.settled) out += ' Nothing more is scheduled.';
+    return out;
+  });
+  const memberOutcome = (d) => docOutcome({ status: d.docStatus, statusRaw: d.docStatusRaw, tally: d.tally });
+  // Most decisive outcome per day, for timeline dots.
+  const rank = { passed: 0, failed: 1, withdrawn: 2, advanced: 3, referred: 4, delayed: 5, heard: 6 };
+  const dayOutcome = (day) => day.entries.map((t) => t.outcome).sort((a, b) => (rank[a] ?? 9) - (rank[b] ?? 9))[0];
+
   let timeline = $derived.by(() => {
     if (!issue) return [];
     const days = [];
@@ -112,11 +136,36 @@
         <h1 class="text-xl leading-snug font-semibold tracking-tight text-balance sm:text-2xl">{issue.title}</h1>
         {#if !config.readOnly}<button class="btn" onclick={startEdit}>Edit</button>{/if}
       </div>
+      {#if g?.topic}<div class="mt-2"><TopicTag topic={g.topic} href={'/documents?topic=' + g.topic.key} /></div>{/if}
       {#if issue.summary}<p class="mt-2 max-w-3xl text-slate-700 dark:text-slate-300">{issue.summary}</p>{/if}
-      {#if issue.firstDate}<p class="mt-1 text-sm text-slate-500">{formatDate(issue.firstDate)} to {formatDate(issue.lastDate)}</p>{/if}
+      {#if story}<p class="mt-2 max-w-3xl text-sm font-medium text-slate-800 dark:text-slate-200">{story}</p>{/if}
     {/if}
     {#if actionError}<p class="mt-2 text-sm text-rose-700 dark:text-rose-400">{actionError}</p>{/if}
   </header>
+
+  {#if g?.dots?.length}
+    <section class="card mt-5 p-4">
+      <p class="label">Over time</p>
+      <ol class="mt-3 flex overflow-x-auto pb-1">
+        {#each g.dots as d, i (i)}
+          <li class="min-w-[4.5rem] flex-1">
+            <div class="flex items-center">
+              <span class="size-3 shrink-0 rounded-full {outcomeDot[d.outcome] ?? outcomeDot.heard}" title={d.outcome}></span>
+              {#if i < g.dots.length - 1}<span class="h-0.5 flex-1 bg-slate-200 dark:bg-slate-700"></span>{/if}
+            </div>
+            <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">{shortDate(d.date)}</p>
+          </li>
+        {/each}
+      </ol>
+      {#if g.introducedBy?.length || g.movers?.length || g.amendments}
+        <div class="mt-4 grid gap-3 border-t border-slate-100 pt-3 text-sm sm:grid-cols-3 dark:border-slate-800">
+          {#if g.introducedBy?.length}<div><p class="label">Brought by</p><p class="mt-0.5">{g.introducedBy.join(', ')}</p></div>{/if}
+          {#if g.movers?.length}<div><p class="label">Moved motions</p><p class="mt-0.5">{#each g.movers as n, i (i)}{i ? ', ' : ''}<PersonName {n} />{/each}</p></div>{/if}
+          <div><p class="label">Amendments</p><p class="mt-0.5">{g.amendments}</p></div>
+        </div>
+      {/if}
+    </section>
+  {/if}
 
   <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
     <section class="card p-5">
@@ -127,13 +176,14 @@
         <ol class="relative mt-4 space-y-6 border-l border-slate-200 pl-6 dark:border-slate-800">
           {#each timeline as day (day.date)}
             <li class="relative">
-              <span class="absolute top-1.5 -left-[1.92rem] size-3 rounded-full border-2 border-white bg-sky-500 dark:border-slate-900"></span>
+              <span class="absolute top-1.5 -left-[1.92rem] size-3 rounded-full border-2 border-white dark:border-slate-900 {outcomeDot[dayOutcome(day)] ?? 'bg-sky-500'}"></span>
               <time class="text-sm font-semibold">{formatDate(day.date) || 'Date not shown'}</time>
               <ul class="mt-1.5 space-y-1.5">
                 {#each day.entries as t, i (i)}
                   <li class="text-sm">
                     <a href={'/documents/' + encodeURIComponent(t.number)} class="font-mono">{t.number}</a>
-                    <span class="font-medium">{t.actionRaw || human(t.action)}</span>
+                    <span class="font-medium">{t.outcomeLabel || t.actionRaw || human(t.action)}</span>
+                    {#if t.outcomeLabel && t.actionRaw && t.outcomeLabel.toLowerCase() !== t.actionRaw.toLowerCase()}<span class="text-xs text-slate-500">({t.actionRaw})</span>{/if}
                     {#if t.meeting}<a href={t.meeting} class="text-slate-500">· {t.body || 'meeting'}</a>{:else if t.body}<span class="text-slate-500">· {t.body}</span>{/if}
                   </li>
                 {/each}
@@ -149,10 +199,14 @@
         <h2 class="text-base font-semibold">Documents <span class="font-normal text-slate-500">({approved.length})</span></h2>
         <ul class="mt-3 space-y-3 text-sm">
           {#each approved as d (d.number)}
-            <li>
-              <DocRef doc={{ ...d, stored: true }} showTitle={false} />
-              <span class="text-xs text-slate-500">{human(d.docType)}</span>
-              <p class="text-slate-700 dark:text-slate-300">{d.title}</p>
+            {@const o = memberOutcome(d)}
+            <li class="rounded-lg border border-slate-100 p-3 dark:border-slate-800">
+              <div class="flex items-center justify-between gap-2">
+                <span><DocRef doc={{ ...d, stored: true }} showTitle={false} /> <span class="text-xs text-slate-500">{human(d.docType)}</span></span>
+                <OutcomePill key={o.key} label={o.label} title={d.docStatusRaw} />
+              </div>
+              <p class="mt-1 text-slate-700 dark:text-slate-300">{d.title}</p>
+              <VoteBar tally={d.tally} label={false} class="mt-2" />
               {#if !config.readOnly && issue.status === 'approved'}
                 <button class="mt-0.5 text-xs text-slate-500 hover:text-rose-700" onclick={() => member(d.number, 'rejected')} disabled={busy}>Remove from issue</button>
               {/if}

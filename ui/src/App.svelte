@@ -1,5 +1,6 @@
 <script>
   import { route } from './lib/router.svelte.js';
+  import Home from './routes/Home.svelte';
   import Documents from './routes/Documents.svelte';
   import Document from './routes/Document.svelte';
   import NotFound from './routes/NotFound.svelte';
@@ -17,7 +18,8 @@
   import CoverageBar from './lib/CoverageBar.svelte';
   import { refreshCoverage } from './lib/coverage.svelte.js';
   import CouncilSwitcher from './lib/CouncilSwitcher.svelte';
-  import { council, scope, councilName, refreshCouncils } from './lib/council.svelte.js';
+  import { council, scope, councilName, refreshCouncils, current } from './lib/council.svelte.js';
+  import { myDistrict } from './lib/myarea.svelte.js';
 
   // Pages that can list every council at once.
   let allowAll = $derived(page.view === 'meetings' || page.view === 'documents');
@@ -40,7 +42,8 @@
 
   let page = $derived.by(() => {
     const p = route.path.replace(/\/+$/, '') || '/';
-    if (p === '/' || p === '/documents') return { view: 'documents' };
+    if (p === '/') return { view: 'home' };
+    if (p === '/documents') return { view: 'documents' };
     const m = p.match(/^\/documents\/([^/]+)$/);
     if (m) return { view: 'document', number: decodeURIComponent(m[1]) };
     if (p === '/crawls') return { view: 'crawls' };
@@ -64,7 +67,11 @@
   const adminViews = { review: 'Review', crawls: 'Crawls', status: 'Status' };
   let needsSignIn = $derived(page.view in adminViews && config.loaded && !config.admin);
 
+  let districtLayer = $derived(current()?.kind === 'regional' ? 'metro_district' : 'council_district');
+  let district = $derived(myDistrict(districtLayer));
+
   let nav = $derived([
+    ['/', 'Home', page.view === 'home'],
     ['/documents', 'Documents', page.view.startsWith('document')],
     ['/issues', 'Issues', page.view.startsWith('issue')],
     ['/meetings', 'Meetings', page.view.startsWith('meeting')],
@@ -92,7 +99,7 @@
 <div class="min-h-screen">
   <header class="sticky top-0 z-10 border-b border-slate-200 bg-white/85 backdrop-blur dark:border-slate-800 dark:bg-slate-950/85">
     <div class="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:gap-6">
-      <a href="/documents" class="flex items-center gap-2 font-semibold text-slate-900 hover:no-underline dark:text-slate-100">
+      <a href="/" class="flex items-center gap-2 font-semibold text-slate-900 hover:no-underline dark:text-slate-100">
         <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true">
           <rect width="32" height="32" rx="7" class="fill-slate-700 dark:fill-slate-200" />
           <path d="M8 13h16M10 13v9M16 13v9M22 13v9M7 24h18M16 6l9 5H7z" class="stroke-white dark:stroke-slate-900" stroke-width="2" fill="none" stroke-linejoin="round" />
@@ -116,8 +123,14 @@
       {:else}
         <span class="ml-auto hidden text-sm text-slate-500 lg:block dark:text-slate-400">{title}</span>
       {/if}
+      {#if district}
+        <a href="/documents?area={districtLayer}:{district}" class="hidden shrink-0 items-center gap-1.5 rounded-full border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:no-underline md:inline-flex md:ml-auto lg:ml-0 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800" title="Your district: what's happening there">
+          <svg viewBox="0 0 24 24" class="size-3.5 text-sky-700 dark:text-sky-400" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+          District {district}
+        </a>
+      {/if}
       {#if config.admin}
-        <button class="ml-auto shrink-0 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 lg:ml-0 dark:text-slate-300 dark:hover:bg-slate-800" onclick={doSignOut} disabled={signingOut} title="Signed in as admin">
+        <button class="{district ? 'md:ml-0' : ''} ml-auto shrink-0 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 lg:ml-0 dark:text-slate-300 dark:hover:bg-slate-800" onclick={doSignOut} disabled={signingOut} title="Signed in as admin">
           Sign out
         </button>
       {/if}
@@ -130,7 +143,11 @@
     {#if needsSignIn}
       <Login next={route.path + (route.query.size ? '?' + route.query : '')} heading={adminViews[page.view] + ' is for the admin'} />
     {:else if page.view === 'login'}
-      <Login next={route.query.get('next') ?? '/documents'} />
+      <Login next={route.query.get('next') ?? '/'} />
+    {:else if page.view === 'home'}
+      {#key route.query.get('week')}
+        <Home />
+      {/key}
     {:else if page.view === 'documents'}
       <Documents />
     {:else if page.view === 'document'}

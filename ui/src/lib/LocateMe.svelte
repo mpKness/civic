@@ -3,11 +3,12 @@
   // when they press the button), sends it once to this server's own
   // boundary lookup, and shows their council district, neighborhood and so
   // on. Nothing is saved on the server; the result (not the coordinates) is
-  // kept in this tab's sessionStorage so it survives moving between pages.
+  // kept in this browser (see myarea.svelte.js) so pages can say "near you".
   import { getJSON } from './api.js';
   import { config } from './config.svelte.js';
   import { formatDate } from './format.js';
   import { seatOf, isCurrent } from './seat.js';
+  import { myArea, setMyArea } from './myarea.svelte.js';
 
   // councilors: the /api/councilors list, to name the visitor's councilors.
   // layer: the boundary layer holding this council's districts
@@ -16,24 +17,14 @@
   let { councilors = [], layer = 'council_district', district = $bindable('') } = $props();
   let metro = $derived(layer === 'metro_district');
 
-  const KEY = 'civic.myArea';
-
   let info = $state(null); // GET /api/locate: available, layers, fetchedAt
-  let result = $state(load());
+  let result = $derived(myArea.result);
   let busy = $state(false);
   let error = $state('');
 
   getJSON('/api/locate')
     .then((r) => (info = r))
     .catch(() => (info = { available: false }));
-
-  function load() {
-    try {
-      return JSON.parse(sessionStorage.getItem(KEY)) ?? null;
-    } catch {
-      return null;
-    }
-  }
 
   let council = $derived(result?.areas.find((a) => a.layer === layer) ?? null);
   let others = $derived(result?.areas.filter((a) => a.layer !== layer) ?? []);
@@ -63,8 +54,7 @@
       // About 10 m is plenty to tell districts apart and says less about the visitor.
       const round = (x) => Math.round(x * 1e4) / 1e4;
       const r = await getJSON('/api/locate', { lat: round(pos.coords.latitude), lon: round(pos.coords.longitude) });
-      result = { areas: r.areas, at: new Date().toISOString() };
-      sessionStorage.setItem(KEY, JSON.stringify(result));
+      setMyArea({ areas: r.areas, at: new Date().toISOString() });
     } catch (e) {
       if (e?.code === 1) error = 'Location access was turned down. You can allow it for this site in your browser settings and try again.';
       else if (e?.code === 2) error = "Your device couldn't work out where it is right now.";
@@ -76,8 +66,7 @@
   }
 
   function forget() {
-    sessionStorage.removeItem(KEY);
-    result = null;
+    setMyArea(null);
     error = '';
   }
 
@@ -92,7 +81,7 @@
           <h2 id="my-area" class="text-base font-semibold">Find your district</h2>
           <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
             Your browser will ask whether to share your location. It's used once to look up your council district and neighborhood on this
-            site, then forgotten: it isn't saved or sent to anyone else.
+            site. Only the district and neighborhood names are remembered, in this browser, so other pages can show what's near you.
           </p>
         </div>
         <button class="btn-primary" onclick={find} disabled={busy || !canAsk}>

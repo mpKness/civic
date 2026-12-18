@@ -39,14 +39,17 @@ type meetingSummaryJSON struct {
 	Status      string `json:"status,omitempty"`
 	// With ?preview=N: the first N agenda items.
 	Preview []previewItemJSON `json:"preview,omitempty"`
+	// Outcomes counts the documents heard by outcome bucket (see outcomeOf).
+	Outcomes map[string]int `json:"outcomes,omitempty"`
 }
 
 type previewItemJSON struct {
-	Document string `json:"document,omitempty"` // stored document's number, for a link
-	Number   string `json:"number,omitempty"`   // document number as the agenda gives it
-	DocType  string `json:"docType,omitempty"`
-	Title    string `json:"title"`
-	Section  string `json:"section,omitempty"`
+	Document string     `json:"document,omitempty"` // stored document's number, for a link
+	Number   string     `json:"number,omitempty"`   // document number as the agenda gives it
+	DocType  string     `json:"docType,omitempty"`
+	Title    string     `json:"title"`
+	Section  string     `json:"section,omitempty"`
+	Topic    *topicJSON `json:"topic,omitempty"`
 }
 
 type meetingJSON struct {
@@ -55,6 +58,21 @@ type meetingJSON struct {
 	Agenda   []meetingItemJSON    `json:"agenda"`
 	Ordered  bool                 `json:"ordered"` // agenda is in the source's own order
 	Sessions []sessionJSON        `json:"sessions"`
+	// Attendance lists who voted at the meeting, from its roll calls.
+	Attendance []attendanceJSON `json:"attendance"`
+	CloseVotes []closeVoteJSON  `json:"closeVotes"`
+	RollCallsN int              `json:"rollCallCount"`
+}
+
+// attendanceJSON is one person's attendance as the roll calls record it:
+// present when they cast any vote other than absent or excused.
+type attendanceJSON struct {
+	Name     string `json:"name"`
+	Slug     string `json:"slug,omitempty"`
+	Short    string `json:"short"`
+	District string `json:"district,omitempty"`
+	Present  bool   `json:"present"`
+	Photo    string `json:"photo,omitempty"`
 }
 
 type sessionJSON struct {
@@ -78,6 +96,9 @@ type meetingItemJSON struct {
 	Note           string     `json:"note,omitempty"`
 	Disposition    string     `json:"disposition,omitempty"`
 	Event          *eventJSON `json:"event,omitempty"`
+	Topic          *topicJSON `json:"topic,omitempty"`
+	Emergency      bool       `json:"emergency,omitempty"`
+	Summary        string     `json:"summary,omitempty"`
 }
 
 func meetingSummary(m store.MeetingSummary) meetingSummaryJSON {
@@ -144,45 +165,32 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := meetingListJSON{Meetings: []meetingSummaryJSON{}, Bodies: []bodyJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
 	councils := s.councilSlugs(r)
+	var outcomes map[string]map[string]int
+	if len(ms) > 0 {
+		lo, hi := ms[0].Date, ms[0].Date
+		for _, m := range ms {
+			if m.Date.Before(lo) {
+				lo = m.Date
+			}
+			if hi.Before(m.Date) {
+				hi = m.Date
+			}
+		}
+		acts, err := s.store.ActivityBetween(r.Context(), lo, hi, jurisdictionOf(council), f.Body)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		outcomes = meetingOutcomes(acts)
+	}
 	for _, m := range ms {
 		sum := meetingSummary(m)
 		sum.Council = councils[m.JurisdictionID]
-		if preview > 0 && m.AgendaItems == 0 && m.Items > 0 {
-			// No agenda yet: preview the documents scheduled for the meeting.
-			items, err := s.store.MeetingItems(r.Context(), m.Date, m.BodyID)
-			if err != nil {
+		sum.Outcomes = outcomes[meetingKey(m.Date, m.BodySlug)]
+		if preview > 0 {
+			if sum.Preview, err = s.agendaPreview(r, m, preview); err != nil {
 				s.serverError(w, r, err)
 				return
-			}
-			for _, it := range items {
-				if len(sum.Preview) == preview {
-					break
-				}
-				g, err := s.store.LoadDocument(r.Context(), it.DocumentID)
-				if err != nil {
-					s.serverError(w, r, err)
-					return
-				}
-				d := g.Document
-				sum.Preview = append(sum.Preview, previewItemJSON{Document: d.ExternalID, Number: d.ExternalID, DocType: d.DocType,
-					Title: firstNonEmpty(d.ShortTitle, d.Title), Section: it.AgendaKind})
-			}
-		}
-		if preview > 0 && m.AgendaItems > 0 {
-			entries, err := s.store.MeetingAgenda(r.Context(), m.Date, m.BodyID)
-			if err != nil {
-				s.serverError(w, r, err)
-				return
-			}
-			for _, e := range entries {
-				if len(sum.Preview) == preview {
-					break
-				}
-				if e.Item.DocumentURL == "" {
-					continue // procedural items: approvals, updates
-				}
-				sum.Preview = append(sum.Preview, previewItemJSON{Document: e.DocExternalID, Number: e.Item.DocumentNumber,
-					DocType: e.Item.DocType, Title: e.Item.Title, Section: e.Item.Section})
 			}
 		}
 		out.Meetings = append(out.Meetings, sum)
@@ -191,6 +199,49 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) {
 		out.Bodies = append(out.Bodies, bodyJSON{Name: b.Name, Slug: b.Slug})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// agendaPreview returns up to n of a meeting's items: its agenda's document
+// items when the agenda is out, else the documents scheduled for it.
+func (s *Server) agendaPreview(r *http.Request, m store.MeetingSummary, n int) ([]previewItemJSON, error) {
+	var out []previewItemJSON
+	if m.AgendaItems == 0 && m.Items > 0 {
+		items, err := s.store.MeetingItems(r.Context(), m.Date, m.BodyID)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			if len(out) == n {
+				break
+			}
+			g, err := s.store.LoadDocument(r.Context(), it.DocumentID)
+			if err != nil {
+				return nil, err
+			}
+			d := g.Document
+			_, clean := emergencyTitle(d.DocType, firstNonEmpty(d.ShortTitle, d.Title))
+			out = append(out, previewItemJSON{Document: d.ExternalID, Number: d.ExternalID, DocType: d.DocType,
+				Title: firstNonEmpty(d.ShortTitle, d.Title), Section: it.AgendaKind, Topic: topicOf(d.Department, clean)})
+		}
+	}
+	if m.AgendaItems > 0 {
+		entries, err := s.store.MeetingAgenda(r.Context(), m.Date, m.BodyID)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if len(out) == n {
+				break
+			}
+			if e.Item.DocumentURL == "" {
+				continue // procedural items: approvals, updates
+			}
+			_, clean := emergencyTitle(e.Item.DocType, e.Item.Title)
+			out = append(out, previewItemJSON{Document: e.DocExternalID, Number: e.Item.DocumentNumber,
+				DocType: e.Item.DocType, Title: e.Item.Title, Section: e.Item.Section, Topic: topicOf("", clean)})
+		}
+	}
+	return out, nil
 }
 
 // agendaRank orders agenda sections the way council agendas list them. The
@@ -326,6 +377,7 @@ func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) {
 			d := g.Document
 			it.Document, it.DocType, it.Title, it.ShortTitle = d.ExternalID, d.DocType, d.Title, d.ShortTitle
 			it.Status, it.StatusRaw = string(d.Status), d.StatusRaw
+			it.Summary = d.Summary
 			if ev, ok := findEvent(e.DocumentID, e.Item.ExternalID); ok {
 				v := eventView(ev, names, bodies)
 				it.Event = &v
@@ -354,6 +406,42 @@ func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) {
 		return agendaRank(rest[i].Section) < agendaRank(rest[j].Section)
 	})
 	out.Agenda = append(out.Agenda, rest...)
+	for i := range out.Agenda {
+		it := &out.Agenda[i]
+		dept := ""
+		for _, g := range graphs {
+			if g != nil && g.Document.ExternalID == it.Document && it.Document != "" {
+				dept = g.Document.Department
+			}
+		}
+		var clean string
+		it.Emergency, clean = emergencyTitle(it.DocType, it.Title)
+		it.Topic = topicOf(dept, clean)
+	}
+
+	acts, err := s.store.ActivityBetween(ctx, date, date, 0, m.BodySlug)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out.Outcomes = meetingOutcomes(acts)[meetingKey(date, m.BodySlug)]
+	rcs, err := s.store.RollCallsBetween(ctx, date, date, 0, m.BodySlug)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out.RollCallsN = len(rcs)
+	members, err := s.store.Members(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	slugs := map[model.ID]string{}
+	for _, mb := range members {
+		slugs[mb.Person.ID] = mb.Slug
+	}
+	out.CloseVotes = closeVotes(rcs, slugs)
+	out.Attendance = attendance(rcs, members, s.photoPaths(r))
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -364,4 +452,42 @@ func firstNonEmpty(ss ...string) string {
 		}
 	}
 	return ""
+}
+
+// attendance works out who was there from a meeting's roll calls, in council
+// order (by district).
+func attendance(rcs []store.RollCallDetail, members []store.Member, photos map[string]string) []attendanceJSON {
+	present := map[model.ID]bool{}
+	seen := map[model.ID]bool{}
+	for _, rc := range rcs {
+		for _, v := range rc.Votes {
+			if v.PersonID == 0 {
+				continue
+			}
+			seen[v.PersonID] = true
+			if v.Value != model.VoteAbsent && v.Value != model.VoteExcused {
+				present[v.PersonID] = true
+			}
+		}
+	}
+	out := []attendanceJSON{}
+	for _, m := range councilOrder(members) {
+		if !seen[m.Person.ID] {
+			continue
+		}
+		a := attendanceJSON{Name: m.Person.DisplayName, Slug: m.Slug, Short: shortName(m.Person), Present: present[m.Person.ID], Photo: photos[m.Slug]}
+		if len(m.Memberships) > 0 {
+			a.District = m.Memberships[0].District
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// shortName is a person's family name, from the sort name.
+func shortName(p model.Person) string {
+	if family, _, ok := strings.Cut(p.SortName, ","); ok {
+		return strings.TrimSpace(family)
+	}
+	return p.DisplayName
 }

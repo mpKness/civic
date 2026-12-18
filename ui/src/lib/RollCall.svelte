@@ -1,6 +1,7 @@
 <script>
   import { human } from './format.js';
   import PersonName from './PersonName.svelte';
+  import SeatDots from './SeatDots.svelte';
   let { rc } = $props();
 
   const tone = {
@@ -18,11 +19,7 @@
     {/if}
   </div>
   {#if total > 0}
-    <div class="mt-2 flex h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" aria-hidden="true">
-      {#each rc.groups as g (g.label)}
-        <div style="width: {(100 * g.names.length) / total}%" class={g.value === 'yes' ? 'bg-emerald-500' : g.value === 'no' ? 'bg-rose-500' : 'bg-slate-400'}></div>
-      {/each}
-    </div>
+    <div class="mt-2"><SeatDots groups={rc.groups} /></div>
   {/if}
   <dl class="mt-2 grid gap-1 text-sm">
     {#each rc.groups as g (g.label)}

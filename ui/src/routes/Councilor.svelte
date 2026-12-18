@@ -5,6 +5,11 @@
   import { formatDate, human } from '../lib/format.js';
   import { coverage, summary, joinRanges } from '../lib/coverage.svelte.js';
   import { seatOf } from '../lib/seat.js';
+  import Avatar from '../lib/Avatar.svelte';
+  import TopicTag from '../lib/TopicTag.svelte';
+  import { topicBar } from '../lib/topics.js';
+  import { districtBar } from '../lib/districts.js';
+  import { shortDate } from '../lib/outcome.js';
 
   let { slug } = $props();
 
@@ -127,6 +132,23 @@
     passed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
     failed: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
   };
+  // Where they stood apart: the only yes or no, or on the losing side of a
+  // split vote. Newest first, from the votes already loaded.
+  let apart = $derived((c?.votes ?? []).filter((v) => v.alone || v.withMajority === false));
+  // What they bring forward, by topic.
+  let byTopic = $derived.by(() => {
+    const m = new Map();
+    for (const d of c?.sponsored ?? []) {
+      if (!d.topic) continue;
+      const e = m.get(d.topic.key) ?? { topic: d.topic, n: 0 };
+      e.n++;
+      m.set(d.topic.key, e);
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n);
+  });
+  let topicMax = $derived(Math.max(1, ...byTopic.map((t) => t.n)));
+  let photoByslug = $derived(new Map((insights?.members ?? []).map((m) => [m.slug, m.photo])));
+
   let pct = $derived(c && c.stats.majorityOf ? Math.round((100 * c.stats.withMajority) / c.stats.majorityOf) : null);
 </script>
 
@@ -147,19 +169,40 @@
     <div class="h-64 rounded-xl bg-slate-200 dark:bg-slate-800"></div>
   </div>
 {:else}
-  <header class="mt-4">
-    <h1 class="text-2xl font-semibold tracking-tight">{c.name}</h1>
-    {#if seat}
-      <p class="mt-1 text-slate-600 dark:text-slate-400">
-        {human(seat.role)}{seat.district ? `, District ${seat.district}` : ''} · {seat.body}
-        <span class="text-slate-500">· {seat.end ? `${formatDate(seat.start)} to ${formatDate(seat.end)}` : `since ${formatDate(seat.start)}`}</span>
-      </p>
-    {/if}
-    {#each c.memberships.filter((m) => m !== seat) as m, i (i)}
-      <p class="text-sm text-slate-500 dark:text-slate-400">
-        {human(m.role)}{m.district ? `, District ${m.district}` : ''} · {m.body}{m.end ? ` · ${formatDate(m.start)} to ${formatDate(m.end)}` : ''}
-      </p>
-    {/each}
+  <header class="card relative mt-4 overflow-hidden p-5">
+    <span class="absolute inset-x-0 top-0 h-1.5 {districtBar(seat?.district)}"></span>
+    <div class="flex flex-wrap items-center gap-5">
+      <div class="text-center">
+        <Avatar name={c.name} photo={c.photo} district={seat?.district} size="xl" />
+        {#if c.photo && c.photoCredit?.credit}
+          <p class="mt-1 text-[10px] text-slate-500 dark:text-slate-400">Photo: {#if c.photoCredit.page}<a href={c.photoCredit.page} target="_blank" rel="noopener">{c.photoCredit.credit}</a>{:else}{c.photoCredit.credit}{/if}</p>
+        {/if}
+      </div>
+      <div class="min-w-0 flex-1">
+        <h1 class="text-2xl font-semibold tracking-tight">{c.name}</h1>
+        {#if seat}
+          <p class="mt-1 text-slate-600 dark:text-slate-400">
+            {human(seat.role)}{seat.district ? `, District ${seat.district}` : ''} · {seat.body}
+            <span class="text-slate-500">· {seat.end ? `${formatDate(seat.start)} to ${formatDate(seat.end)}` : `since ${formatDate(seat.start)}`}</span>
+          </p>
+        {/if}
+        {#each c.memberships.filter((m) => m !== seat) as m, i (i)}
+          <p class="text-sm text-slate-500 dark:text-slate-400">
+            {human(m.role)}{m.district ? `, District ${m.district}` : ''} · {m.body}{m.end ? ` · ${formatDate(m.start)} to ${formatDate(m.end)}` : ''}
+          </p>
+        {/each}
+      </div>
+      {#if colleagues.length > 1}
+        <div>
+          <p class="label">District {district} colleagues</p>
+          <ul class="mt-1.5 flex gap-1.5">
+            {#each colleagues.filter((m) => m.slug !== slug) as m (m.slug)}
+              <li><a href="/councilors/{m.slug}" title={m.name} class="hover:no-underline"><Avatar name={m.name} photo={photoByslug.get(m.slug)} district={district} size="sm" /></a></li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+    </div>
   </header>
 
   <div class="card mt-5 grid grid-cols-2 gap-3 p-4 sm:grid-cols-[2fr_1fr_1fr]">
@@ -274,6 +317,48 @@
     </div>
   {/if}
 
+  {#if apart.length || byTopic.length}
+    <div class="mt-5 grid gap-5 lg:grid-cols-2">
+      <section class="card min-w-0 p-4">
+        <h2 class="text-base font-semibold">Where {c.name.split(' ').at(-1)} stood apart</h2>
+        <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">The only yes or the only no, or on the losing side of a split vote.</p>
+        {#if apart.length === 0}
+          <p class="mt-3 text-sm text-slate-500 dark:text-slate-400">Always with the majority in this range.</p>
+        {:else}
+          <ul class="mt-3 space-y-2.5 text-sm">
+            {#each apart.slice(0, 6) as v, i (i)}
+              <li class="flex gap-3">
+                <span class="w-14 shrink-0 text-xs text-slate-500 dark:text-slate-400">{shortDate(v.date)}</span>
+                <span class="min-w-0 flex-1">
+                  <a href="/documents/{encodeURIComponent(v.document)}" class="line-clamp-1 text-slate-800 dark:text-slate-200">{v.title}</a>
+                  <span class="text-xs text-slate-500 dark:text-slate-400">
+                    Voted <span class="font-medium {valueTone[v.value] ?? ''}">{valueLabel[v.value] ?? v.value}</span>, {v.yes}–{v.no}{v.alone ? ' · the only one' : ' · on the losing side'}{v.amendment ? ' · amendment' : ''}
+                  </span>
+                </span>
+              </li>
+            {/each}
+          </ul>
+          {#if apart.length > 6}<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">{apart.length - 6} more in the voting record below.</p>{/if}
+        {/if}
+      </section>
+      {#if byTopic.length}
+        <section class="card min-w-0 p-4">
+          <h2 class="text-base font-semibold">What they bring forward</h2>
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Documents they introduced, by topic.</p>
+          <ul class="mt-3 space-y-1.5 text-sm">
+            {#each byTopic as t (t.topic.key)}
+              <li class="grid grid-cols-[8.5rem_minmax(0,1fr)_2rem] items-center gap-2">
+                <a href="/documents?topic={t.topic.key}" class="truncate text-inherit">{t.topic.label}</a>
+                <div class="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden="true"><div class="h-2.5 rounded-full {topicBar[t.topic.key] ?? 'bg-slate-400'}" style="width: {(100 * t.n) / topicMax}%"></div></div>
+                <span class="text-right tabular-nums">{t.n}</span>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    </div>
+  {/if}
+
   <section class="card mt-5 p-4">
     <h2 class="text-base font-semibold">Introduced</h2>
     {#if c.sponsored.length === 0}
@@ -296,6 +381,7 @@
             <span class="min-w-0">
               <a href="/documents/{encodeURIComponent(d.document)}" class="font-mono text-xs">{d.document}</a>
               <span class="ml-1 text-slate-800 dark:text-slate-200">{d.title}</span>
+              {#if d.topic}<span class="ml-1"><TopicTag topic={d.topic} /></span>{/if}
             </span>
             <span class="flex items-start justify-end gap-1.5 text-xs whitespace-nowrap">
               {#if d.amended}<span class="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Amended</span>{/if}
@@ -332,6 +418,13 @@
               <a href="/documents/{encodeURIComponent(v.document)}" class="font-mono text-xs">{v.document}</a>
               <span class="ml-1 line-clamp-2 text-slate-800 sm:inline dark:text-slate-200">{v.title}</span>
               {#if v.question}<span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{v.question}</span>{/if}
+              {#if v.topic || v.alone || v.withMajority === false}
+                <span class="mt-1 flex flex-wrap gap-1.5">
+                  <TopicTag topic={v.topic} />
+                  {#if v.alone}<span class="rounded-md bg-rose-100 px-1.5 py-0.5 text-[11px] leading-4 font-semibold text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">The only {v.value}</span>
+                  {:else if v.withMajority === false}<span class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] leading-4 font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-300">Losing side</span>{/if}
+                </span>
+              {/if}
             </span>
             <span class="row-start-1 col-start-2 text-right font-medium sm:col-start-auto sm:row-start-auto sm:text-left {valueTone[v.value] ?? 'text-slate-600 dark:text-slate-400'}">{v.valueRaw || valueLabel[v.value] || human(v.value)}</span>
             <span class="hidden text-slate-600 sm:inline dark:text-slate-400">{v.result ? human(v.result) : 'Not stated'}</span>

@@ -13,6 +13,7 @@ type RollCallVote struct {
 	RollCallID model.ID
 	PersonID   model.ID // 0 when the name on the page wasn't matched to anyone
 	Value      model.VoteValue
+	Date       model.Date // the meeting date
 }
 
 // RollCallVotes returns every vote in roll calls whose meeting date (and
@@ -20,7 +21,7 @@ type RollCallVote struct {
 func (s *Store) RollCallVotes(ctx context.Context, f VoteFilter) ([]RollCallVote, error) {
 	cond, args := f.where("e.occurred_on")
 	q := `
-		SELECT v.roll_call_id, COALESCE(v.person_id, 0), v.value
+		SELECT v.roll_call_id, COALESCE(v.person_id, 0), v.value, e.occurred_on
 		FROM vote v
 		JOIN roll_call rc ON rc.id = v.roll_call_id
 		JOIN document_event e ON e.id = rc.event_id
@@ -30,11 +31,11 @@ func (s *Store) RollCallVotes(ctx context.Context, f VoteFilter) ([]RollCallVote
 	var out []RollCallVote
 	err := s.each(ctx, q, args, func(r *sql.Rows) error {
 		var v RollCallVote
-		var value string
-		if err := r.Scan(&v.RollCallID, &v.PersonID, &value); err != nil {
+		var value, on string
+		if err := r.Scan(&v.RollCallID, &v.PersonID, &value, &on); err != nil {
 			return err
 		}
-		v.Value = model.VoteValue(value)
+		v.Value, v.Date = model.VoteValue(value), dateOf(on)
 		out = append(out, v)
 		return nil
 	})
@@ -54,6 +55,7 @@ type IntroducedDocument struct {
 	IntroducedByID model.ID   // set by the parser only when the line names one known person
 	FirstHeard     model.Date // the date of the document's first recorded event
 	FinalAction    model.Date
+	Department     string
 }
 
 // IntroducedDocuments returns documents that say who introduced them, whose
@@ -65,7 +67,7 @@ func (s *Store) IntroducedDocuments(ctx context.Context, f VoteFilter) ([]Introd
 			SELECT d.id, d.jurisdiction_id, d.external_id, d.doc_type, d.title, d.short_title, d.status, d.status_raw, d.amended_by_body,
 				d.introduced_by_text, COALESCE(d.introduced_by_person_id, 0),
 				COALESCE((SELECT min(e.occurred_on) FROM document_event e WHERE e.document_id = d.id AND e.occurred_on <> ''), '') AS first_heard,
-				d.final_action_date
+				d.final_action_date, d.department
 			FROM document d
 			WHERE d.introduced_by_text <> ''
 		) d WHERE 1 = 1` + cond + `
@@ -77,7 +79,7 @@ func (s *Store) IntroducedDocuments(ctx context.Context, f VoteFilter) ([]Introd
 		var amended int
 		var id, jur model.ID
 		if err := r.Scan(&id, &jur, &d.Number, &d.DocType, &d.Title, &d.ShortTitle, &status, &d.StatusRaw, &amended,
-			&d.IntroducedBy, &d.IntroducedByID, &first, &final); err != nil {
+			&d.IntroducedBy, &d.IntroducedByID, &first, &final, &d.Department); err != nil {
 			return err
 		}
 		d.Status, d.AmendedByBody = model.DocumentStatus(status), amended == 1

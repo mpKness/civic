@@ -18,6 +18,7 @@ type councilorSummaryJSON struct {
 	Slug        string           `json:"slug"`
 	Memberships []membershipJSON `json:"memberships"`
 	Votes       int              `json:"votes"`
+	Photo       string           `json:"photo,omitempty"` // URL of the stored headshot
 }
 
 type membershipJSON struct {
@@ -31,9 +32,10 @@ type membershipJSON struct {
 
 type councilorJSON struct {
 	councilorSummaryJSON
-	Stats     voteStatsJSON    `json:"stats"`
-	Votes     []personVoteJSON `json:"votes"`
-	Sponsored []sponsoredJSON  `json:"sponsored"`
+	Stats       voteStatsJSON    `json:"stats"`
+	Votes       []personVoteJSON `json:"votes"`
+	Sponsored   []sponsoredJSON  `json:"sponsored"`
+	PhotoCredit *photoCreditJSON `json:"photoCredit,omitempty"`
 }
 
 // sponsoredJSON is a document the councilor is named on as introducing.
@@ -47,6 +49,7 @@ type sponsoredJSON struct {
 	Lead       bool             `json:"lead"` // named first
 	With       []sponsorRefJSON `json:"with"` // the other people named, in order
 	FirstHeard string           `json:"firstHeard,omitempty"`
+	Topic      *topicJSON       `json:"topic,omitempty"`
 }
 
 type sponsorRefJSON struct {
@@ -86,6 +89,11 @@ type personVoteJSON struct {
 	Yes          int    `json:"yes"`
 	No           int    `json:"no"`
 	WithMajority *bool  `json:"withMajority,omitempty"` // unset for ties and for votes other than yes or no
+	// Alone is set when this was the only yes, or the only no, in a roll
+	// call that had both.
+	Alone     bool       `json:"alone,omitempty"`
+	Topic     *topicJSON `json:"topic,omitempty"`
+	Amendment string     `json:"amendment,omitempty"`
 }
 
 func memberSummary(m store.Member) councilorSummaryJSON {
@@ -107,8 +115,11 @@ func (s *Server) listCouncilors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := councilorListJSON{Councilors: []councilorSummaryJSON{}}
+	photos := s.photoPaths(r)
 	for _, m := range onCouncil(members, council) {
-		out.Councilors = append(out.Councilors, memberSummary(m))
+		ms := memberSummary(m)
+		ms.Photo = photos[m.Slug]
+		out.Councilors = append(out.Councilors, ms)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -151,6 +162,10 @@ func (s *Server) getCouncilor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := councilorJSON{councilorSummaryJSON: memberSummary(*m), Votes: []personVoteJSON{}}
+	out.Photo = s.photoPaths(r)[m.Slug]
+	if out.Photo != "" {
+		out.PhotoCredit = s.photoCredit(r, m.Person.ID)
+	}
 	if out.Sponsored, err = s.sponsoredBy(r, m.Person.ID, members, f); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -165,7 +180,11 @@ func (s *Server) getCouncilor(w http.ResponseWriter, r *http.Request) {
 		pv := personVoteJSON{
 			Date: v.Date.String(), Body: v.BodyName, Document: v.DocumentNumber, Title: v.DocumentTitle,
 			Question: v.Question, Value: string(v.Value), ValueRaw: v.ValueRaw, Result: string(v.Result), Yes: v.Yes, No: v.No,
+			Amendment: v.Amendment,
 		}
+		_, clean := emergencyTitle(v.DocType, firstNonEmpty(v.ShortTitle, v.DocumentTitle))
+		pv.Topic = topicOf(v.Department, clean)
+		pv.Alone = v.Yes > 0 && v.No > 0 && ((v.Value == model.VoteNo && v.No == 1) || (v.Value == model.VoteYes && v.Yes == 1))
 		if v.ShortTitle != "" {
 			pv.Title = v.ShortTitle
 		}
@@ -219,6 +238,8 @@ func (s *Server) sponsoredBy(r *http.Request, personID model.ID, members []store
 		}
 		sj := sponsoredJSON{Document: d.Number, DocType: d.DocType, Title: d.Title, Status: string(d.Status), StatusRaw: d.StatusRaw,
 			Amended: d.AmendedByBody, Lead: pos == 0, With: []sponsorRefJSON{}, FirstHeard: d.FirstHeard.String()}
+		_, clean := emergencyTitle(d.DocType, d.Title)
+		sj.Topic = topicOf(d.Department, clean)
 		if d.ShortTitle != "" {
 			sj.Title = d.ShortTitle
 		}

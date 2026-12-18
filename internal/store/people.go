@@ -129,6 +129,9 @@ type PersonVote struct {
 	Value          model.VoteValue
 	ValueRaw       string
 	Yes, No        int // the roll call's yes and no votes
+	DocType        string
+	Department     string
+	Amendment      string // the motion's amendment label, if any
 }
 
 // PersonVotes returns every roll call vote recorded for a person, newest first.
@@ -139,7 +142,8 @@ func (s *Store) PersonVotes(ctx context.Context, personID model.ID, f VoteFilter
 			CASE WHEN rc.question_raw <> '' THEN rc.question_raw ELSE COALESCE(mo.text_raw, '') END,
 			rc.result, v.value, v.value_raw,
 			(SELECT count(*) FROM vote x WHERE x.roll_call_id = rc.id AND x.value = 'yes'),
-			(SELECT count(*) FROM vote x WHERE x.roll_call_id = rc.id AND x.value = 'no')
+			(SELECT count(*) FROM vote x WHERE x.roll_call_id = rc.id AND x.value = 'no'),
+			d.doc_type, d.department, COALESCE(mo.amendment_label, '')
 		FROM vote v
 		JOIN roll_call rc ON rc.id = v.roll_call_id
 		JOIN document_event e ON e.id = rc.event_id
@@ -153,7 +157,7 @@ func (s *Store) PersonVotes(ctx context.Context, personID model.ID, f VoteFilter
 		var pv PersonVote
 		var on, result, value string
 		if err := r.Scan(&pv.RollCallID, &on, &pv.BodyName, &pv.BodySlug, &pv.DocumentNumber, &pv.DocumentTitle, &pv.ShortTitle,
-			&pv.Question, &result, &value, &pv.ValueRaw, &pv.Yes, &pv.No); err != nil {
+			&pv.Question, &result, &value, &pv.ValueRaw, &pv.Yes, &pv.No, &pv.DocType, &pv.Department, &pv.Amendment); err != nil {
 			return err
 		}
 		pv.Date, pv.Result, pv.Value = dateOf(on), model.MotionResult(result), model.VoteValue(value)

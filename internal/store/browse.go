@@ -21,8 +21,15 @@ type DocumentFilter struct {
 	AreaName  string
 	// JurisdictionID keeps one government's documents.
 	JurisdictionID model.ID
-	Limit          int // default 50
-	Offset         int
+	// Emergency keeps emergency items: titles marked "*" or an emergency
+	// document type.
+	Emergency bool
+	// CloseVotes keeps documents with a split roll call decided by
+	// CloseMargin votes or fewer.
+	CloseVotes  bool
+	CloseMargin int
+	Limit       int // default 50
+	Offset      int
 }
 
 // DocumentSummary is one row of a document listing.
@@ -37,6 +44,7 @@ type DocumentSummary struct {
 	StatusRaw      string
 	LastActivity   model.Date // latest history date, else final action date
 	Events         int
+	Department     string
 }
 
 // lastActivitySQL is the date a document was last acted on.
@@ -76,6 +84,15 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 		where = append(where, `d.jurisdiction_id = ?`)
 		args = append(args, f.JurisdictionID)
 	}
+	if f.Emergency {
+		where = append(where, `(d.title LIKE '*%' OR d.doc_type LIKE '%emergency%')`)
+	}
+	if f.CloseVotes {
+		where = append(where, `d.id IN (SELECT e.document_id FROM document_event e JOIN roll_call rc ON rc.event_id = e.id
+			JOIN (SELECT roll_call_id, SUM(value = 'yes') AS y, SUM(value = 'no') AS n FROM vote GROUP BY roll_call_id) t ON t.roll_call_id = rc.id
+			WHERE t.y > 0 AND t.n > 0 AND abs(t.y - t.n) <= ?)`)
+		args = append(args, f.CloseMargin)
+	}
 	if f.AreaLayer != "" {
 		where = append(where, `d.id IN (SELECT document_id FROM document_area WHERE status = 'approved' AND layer = ? AND name = ?)`)
 		args = append(args, f.AreaLayer, f.AreaName)
@@ -83,7 +100,7 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 	q := `SELECT * FROM (
 		SELECT d.id, d.jurisdiction_id, d.external_id, d.doc_type, d.title, d.status, d.status_raw, d.short_title,
 			` + lastActivitySQL + ` AS last_activity,
-			(SELECT count(*) FROM document_event e WHERE e.document_id = d.id) AS events
+			(SELECT count(*) FROM document_event e WHERE e.document_id = d.id) AS events, d.department
 		FROM document d) d`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
@@ -95,7 +112,7 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 	err := s.each(ctx, q, args, func(r *sql.Rows) error {
 		var d DocumentSummary
 		var status, last string
-		if err := r.Scan(&d.ID, &d.JurisdictionID, &d.ExternalID, &d.DocType, &d.Title, &status, &d.StatusRaw, &d.ShortTitle, &last, &d.Events); err != nil {
+		if err := r.Scan(&d.ID, &d.JurisdictionID, &d.ExternalID, &d.DocType, &d.Title, &status, &d.StatusRaw, &d.ShortTitle, &last, &d.Events, &d.Department); err != nil {
 			return err
 		}
 		d.Status, d.LastActivity = model.DocumentStatus(status), dateOf(last)
