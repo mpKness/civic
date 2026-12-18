@@ -239,7 +239,7 @@
           <li>
             <a href="/documents/{encodeURIComponent(d.number)}" class="group grid grid-cols-1 gap-2 px-4 py-3.5 text-inherit hover:bg-slate-50 hover:no-underline sm:grid-cols-[6.5rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4 lg:grid-cols-[6.5rem_minmax(0,1fr)_10rem_9rem] dark:hover:bg-slate-800/50">
               <div class="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-0.5">
-                <span class="font-mono text-sm font-medium text-slate-900 dark:text-slate-100">{d.number}</span>
+                <span class="block truncate font-mono text-sm font-medium text-slate-900 dark:text-slate-100" title={d.number}>{d.number}</span>
                 <span class="text-xs text-slate-500 dark:text-slate-400">{labelled && d.council ? `${councilLabel(d.council)} · ` : ''}{human(d.docType)}</span>
               </div>
               <div class="min-w-0">

@@ -144,7 +144,11 @@
       </div>
       <div class="bg-white p-4 dark:bg-slate-900">
         <p class="label">{doc.effectiveDate ? 'Takes effect' : doc.next ? 'Next up' : 'Effective'}</p>
-        <p class="mt-1 text-lg font-semibold">{doc.effectiveDate ? shortDate(doc.effectiveDate) : doc.next ? shortDate(doc.next) : '—'}</p>
+        {#if !doc.effectiveDate && ['failed', 'withdrawn'].includes(doc.status)}
+          <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Doesn't take effect</p>
+        {:else}
+          <p class="mt-1 text-lg font-semibold">{doc.effectiveDate ? shortDate(doc.effectiveDate) : doc.next ? shortDate(doc.next) : '—'}</p>
+        {/if}
         {#if doc.emergency && doc.effectiveDate}<p class="text-xs text-slate-500 dark:text-slate-400">Emergency: right away</p>{/if}
       </div>
       <div class="bg-white p-4 dark:bg-slate-900">

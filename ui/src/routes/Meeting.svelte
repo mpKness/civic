@@ -206,7 +206,7 @@
                   </div>
                 {/if}
                 {#if it.document}
-                  <a href="/documents/{encodeURIComponent(it.document)}" class="line-clamp-2 text-sm font-medium text-slate-800 dark:text-slate-200">{it.shortTitle || it.title}</a>
+                  <a href="/documents/{encodeURIComponent(it.document)}" class="line-clamp-2 text-sm font-medium text-slate-800 dark:text-slate-200">{(it.shortTitle || it.title).replace(/^\*\s*/, "")}</a>
                   {#if it.summary}<p class="mt-0.5 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">{it.summary}</p>{/if}
                 {:else}
                   <p class="line-clamp-2 text-sm font-medium text-slate-800 dark:text-slate-200">{it.title || it.section || "Agenda item"}</p>

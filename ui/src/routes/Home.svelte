@@ -65,7 +65,8 @@
     const fa = formatDate(a), fb = formatDate(b);
     const [ma, da] = fa.split(' ');
     const [mb, db] = fb.split(' ');
-    return ma === mb ? `${ma} ${da.replace(',', '')}–${db}` : `${ma} ${da.replace(',', '')} – ${mb} ${db}`;
+    const d1 = da.replace(',', ''), d2 = db.replace(',', '');
+    return ma === mb ? `${ma} ${d1}–${d2}` : `${ma} ${d1} – ${mb} ${d2}`;
   }
 
   let councilMeetings = $derived(week ? week.meetings.filter((m) => !m.body.toLowerCase().includes('committee')).length : 0);
@@ -128,7 +129,7 @@
     <div class="card p-4">
       <p class="label">Decisions</p>
       <p class="mt-1 text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">{week.counts.passed ?? 0} <span class="text-sm font-semibold">passed</span></p>
-      <p class="text-xs text-slate-500 dark:text-slate-400">{week.counts.failed ?? 0} failed · {week.counts.delayed ?? 0} continued · {week.counts.advanced ?? 0} to 2nd reading</p>
+      <p class="text-xs text-slate-500 dark:text-slate-400">{[['failed', 'failed'], ['delayed', 'continued'], ['advanced', 'to 2nd reading'], ['referred', 'referred']].filter(([k]) => week.counts[k]).map(([k, w]) => `${week.counts[k]} ${w}`).join(' · ') || 'Nothing failed or delayed'}</p>
     </div>
     <div class="card p-4 {week.closeVotes.length ? 'border-rose-300 dark:border-rose-900' : ''}">
       <p class="label {week.closeVotes.length ? 'text-rose-700 dark:text-rose-400' : ''}">Close votes</p>
@@ -219,10 +220,12 @@
           <h2 id="new-items" class="text-lg font-bold">New this week</h2>
           <ul class="mt-2 space-y-2">
             {#each week.newItems.slice(0, 6) as d, i (d.document + i)}
-              <li class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <TopicTag topic={d.topic} />
-                <a href="/documents/{encodeURIComponent(d.document)}" class="text-sm font-medium text-slate-800 hover:text-sky-700 dark:text-slate-200 dark:hover:text-sky-400">{d.shortTitle || d.title}</a>
-                <span class="text-xs text-slate-500 dark:text-slate-400">{d.body}, {shortDate(d.date)}</span>
+              <li class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-x-3">
+                <span><TopicTag topic={d.topic} /></span>
+                <span class="min-w-0">
+                  <a href="/documents/{encodeURIComponent(d.document)}" class="text-sm font-medium text-slate-800 hover:text-sky-700 dark:text-slate-200 dark:hover:text-sky-400">{d.shortTitle || d.title}</a>
+                  <span class="block text-xs text-slate-500 dark:text-slate-400">{d.body}, {shortDate(d.date)}</span>
+                </span>
               </li>
             {/each}
           </ul>
