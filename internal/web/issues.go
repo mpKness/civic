@@ -25,6 +25,7 @@ type issueJSON struct {
 	LastDate  string            `json:"lastDate,omitempty"`
 	Documents []issueMemberJSON `json:"documents"`
 	Timeline  []timelineJSON    `json:"timeline,omitempty"`
+	Glance    *issueGlanceJSON  `json:"glance,omitempty"`
 }
 
 type issueMemberJSON struct {
@@ -35,6 +36,7 @@ type issueMemberJSON struct {
 	Evidence  string `json:"evidence,omitempty"`
 	FirstDate string `json:"firstDate,omitempty"`
 	LastDate  string `json:"lastDate,omitempty"`
+	memberGlanceJSON
 }
 
 type timelineJSON struct {
@@ -45,6 +47,8 @@ type timelineJSON struct {
 	Action    string `json:"action"`
 	ActionRaw string `json:"actionRaw"`
 	Meeting   string `json:"meeting,omitempty"` // UI path of the meeting page
+	Outcome   string `json:"outcome"`
+	Label     string `json:"outcomeLabel"`
 }
 
 // issueView shows v. Documents only suggested for it are left out unless
@@ -93,7 +97,22 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 		Issues []issueJSON `json:"issues"`
 	}{Issues: []issueJSON{}}
 	for _, v := range is {
-		out.Issues = append(out.Issues, issueView(v, admin))
+		iv := issueView(v, admin)
+		if v.Status == store.IssueApproved {
+			tl, err := s.store.IssueTimeline(r.Context(), v.ID)
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			g, members, err := s.issueGlance(r, v, tl, false)
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			iv.Glance = &g
+			attachMembers(&iv, members)
+		}
+		out.Issues = append(out.Issues, iv)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -134,12 +153,28 @@ func (s *Server) writeIssue(w http.ResponseWriter, r *http.Request, v *store.Iss
 			continue // a document only suggested for this issue
 		}
 		e := timelineJSON{Date: t.Date.String(), Number: t.Number, Title: t.Title, Body: t.Body, Action: t.Action, ActionRaw: t.ActionRaw}
+		e.Outcome, e.Label = outcomeOf(model.EventAction(t.Action))
 		if !t.MeetingDate.IsZero() && t.BodySlug != "" {
 			e.Meeting = "/meetings/" + t.MeetingDate.String() + "/" + t.BodySlug
 		}
 		out.Timeline = append(out.Timeline, e)
 	}
+	g, members, err := s.issueGlance(r, *v, tl, true)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	out.Glance = &g
+	attachMembers(&out, members)
 	writeJSON(w, http.StatusOK, out)
+}
+
+func attachMembers(iv *issueJSON, members map[string]*memberGlanceJSON) {
+	for i := range iv.Documents {
+		if mg := members[iv.Documents[i].Number]; mg != nil {
+			iv.Documents[i].memberGlanceJSON = *mg
+		}
+	}
 }
 
 type issueChangeJSON struct {

@@ -4,6 +4,8 @@
   import { route, navigate } from '../lib/router.svelte.js';
   import { formatDate, formatClock, human, today } from '../lib/format.js';
   import { council, scope, many, shortPlace } from '../lib/council.svelte.js';
+  import TopicTag from '../lib/TopicTag.svelte';
+  import { outcomeDot, outcomeWords } from '../lib/outcome.js';
 
   const PAGE = 50;
   const todayStr = today();
@@ -30,6 +32,50 @@
       .then((r) => mine === useq && (upcoming = r.meetings.filter((m) => (m.agendaItems > 0 || m.items > 0) && !m.status)))
       .catch(() => {});
   });
+
+  // This week's strip, Monday to Sunday.
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const parse = (s) => {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  };
+  const weekDays = (() => {
+    const t = parse(todayStr);
+    const mon = new Date(t);
+    mon.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(mon);
+      d.setDate(mon.getDate() + i);
+      return iso(d);
+    });
+  })();
+  const dayName = (s) => parse(s).toLocaleDateString(undefined, { weekday: 'short' });
+  const dayNum = (s) => parse(s).getDate();
+  // relDay is "Today", "Tomorrow" or the weekday, for dates within a week.
+  function relDay(s) {
+    const diff = Math.round((parse(s) - parse(todayStr)) / 86400000);
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Tomorrow';
+    if (diff > 1 && diff < 7) return parse(s).toLocaleDateString(undefined, { weekday: 'long' });
+    return '';
+  }
+  let week = $state([]);
+  let wseq = 0;
+  $effect(() => {
+    const c = scope(true);
+    if (!council.ready) return;
+    const mine = ++wseq;
+    getJSON('/api/meetings', { since: weekDays[0], until: weekDays[6], order: 'asc', limit: 50, council: c })
+      .then((r) => mine === wseq && (week = r.meetings))
+      .catch(() => {});
+  });
+  let weekByDay = $derived(weekDays.map((d) => ({ date: d, meetings: week.filter((m) => m.date === d) })));
+
+  const cancelled = (m) => /cancel/i.test(m.status ?? '');
+  // Outcome order for the results line.
+  const outcomeOrder = ['passed', 'failed', 'advanced', 'delayed', 'referred', 'withdrawn', 'heard'];
+  const results = (m) => outcomeOrder.filter((k) => m.outcomes?.[k]).map((k) => ({ key: k, n: m.outcomes[k] }));
+  let showDates = $state(!!(since || until));
 
   let filters = $derived({ body, since, until });
   let filtered = $derived(Object.values(filters).some(Boolean));
@@ -91,7 +137,26 @@
 </script>
 
 <h1 class="text-2xl font-semibold tracking-tight">Meetings</h1>
-<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Council and committee meetings, newest first. Agendas are published about a week ahead.</p>
+<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">What the council and its committees did, and what's coming. Agendas are published about a week ahead.</p>
+
+{#if !filtered}
+  <section class="card mt-5 p-3" aria-label="This week">
+    <div class="grid grid-cols-7 gap-1.5">
+      {#each weekByDay as d (d.date)}
+        <div class="min-h-20 rounded-lg p-1.5 {d.date === todayStr ? 'bg-sky-50 ring-1 ring-sky-200 dark:bg-sky-500/10 dark:ring-sky-500/30' : ''}">
+          <p class="text-[11px] font-medium {d.date === todayStr ? 'text-sky-700 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400'}">{dayName(d.date)} <span class="font-semibold">{dayNum(d.date)}</span></p>
+          <ul class="mt-1 space-y-1">
+            {#each d.meetings as m (m.path)}
+              <li>
+                <a href={m.path} title={m.body} class="block truncate rounded px-1 py-0.5 text-[11px] leading-4 font-medium hover:no-underline {cancelled(m) ? 'text-slate-400 line-through dark:text-slate-500' : d.date > todayStr ? 'text-sky-800 ring-1 ring-sky-300 ring-inset dark:text-sky-300 dark:ring-sky-500/40' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}">{m.body.replace(/ Committee$/, '').replace(/^City Council$/, 'Council')}</a>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/each}
+    </div>
+  </section>
+{/if}
 
 {#if upcoming.length && !filtered}
   <section class="mt-5">
@@ -100,7 +165,7 @@
       {#each upcoming as m (m.path)}
         <li class="card flex flex-col p-4">
           <a href={m.path} class="group text-inherit hover:no-underline">
-            <p class="text-xs font-medium text-sky-700 dark:text-sky-400">{formatDate(m.date)}{m.startsAt ? `, ${formatClock(m.startsAt)}` : ''}</p>
+            <p class="text-xs font-medium text-sky-700 dark:text-sky-400">{#if relDay(m.date)}<span class="font-semibold">{relDay(m.date)}</span> · {/if}{formatDate(m.date)}{m.startsAt ? `, ${formatClock(m.startsAt)}` : ''}</p>
             <p class="font-semibold text-slate-800 group-hover:text-sky-700 dark:text-slate-200 dark:group-hover:text-sky-400">{#if labelled && m.council}<span class="mr-1.5 text-slate-500 dark:text-slate-400">{councilLabel(m.council)}</span>{/if}{m.body}</p>
           </a>
           {#if !m.agendaItems}
@@ -109,8 +174,8 @@
           {#if m.preview?.length}
             <ul class="mt-2 space-y-1.5 text-sm">
               {#each m.preview as p, i (i)}
-                <li class="flex gap-2">
-                  <span class="mt-0.5 shrink-0 font-mono text-xs text-slate-500 dark:text-slate-400" title={human(p.docType)}>{p.number}</span>
+                <li class="flex items-baseline gap-2">
+                  <span class="w-20 shrink-0"><TopicTag topic={p.topic} /></span>
                   {#if p.document}
                     <a href="/documents/{encodeURIComponent(p.document)}" class="line-clamp-1 text-slate-700 dark:text-slate-300">{p.title}</a>
                   {:else}
@@ -133,23 +198,25 @@
   </section>
 {/if}
 
-<div class="card mt-5 grid grid-cols-2 gap-3 p-4 lg:grid-cols-[2fr_1fr_1fr]">
-  <label class="col-span-2 lg:col-span-1">
-    <span class="label">Body</span>
-    <select class="input mt-1" bind:value={body}>
-      <option value="">All bodies</option>
-      {#each bodies as b (b.slug)}<option value={b.slug}>{b.name}</option>{/each}
-    </select>
-  </label>
-  <label>
-    <span class="label">From</span>
-    <input class="input mt-1" type="date" bind:value={since} />
-  </label>
-  <label>
-    <span class="label">To</span>
-    <input class="input mt-1" type="date" bind:value={until} />
-  </label>
+<div class="mt-6 flex flex-wrap items-center gap-1.5">
+  <button class="chip {body === '' ? 'chip-on' : ''}" onclick={() => (body = '')}>All bodies</button>
+  {#each bodies as b (b.slug)}
+    <button class="chip {body === b.slug ? 'chip-on' : ''}" onclick={() => (body = body === b.slug ? '' : b.slug)}>{b.name}</button>
+  {/each}
+  <button class="ml-auto text-xs font-medium text-sky-700 hover:underline dark:text-sky-400" onclick={() => (showDates = !showDates)}>{showDates ? 'Hide dates' : 'Pick dates'}</button>
 </div>
+{#if showDates}
+  <div class="card mt-3 grid grid-cols-2 gap-3 p-4 sm:max-w-md">
+    <label>
+      <span class="label">From</span>
+      <input class="input mt-1" type="date" bind:value={since} />
+    </label>
+    <label>
+      <span class="label">To</span>
+      <input class="input mt-1" type="date" bind:value={until} />
+    </label>
+  </div>
+{/if}
 
 {#if error}
   <div class="mt-5 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">Couldn't load meetings: {error}</div>
@@ -175,11 +242,18 @@
           {#each d.meetings as m (m.path)}
             <li>
               <a href={m.path} class="group -mx-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 rounded-md px-2 py-1.5 text-inherit hover:bg-slate-50 hover:no-underline dark:hover:bg-slate-800/50">
-                <span class="font-medium text-slate-800 group-hover:text-sky-700 dark:text-slate-200 dark:group-hover:text-sky-400">
+                <span class="font-medium {cancelled(m) ? 'text-slate-400 line-through dark:text-slate-500' : 'text-slate-800 group-hover:text-sky-700 dark:text-slate-200 dark:group-hover:text-sky-400'}">
                   {#if labelled && m.council}<span class="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">{councilLabel(m.council)}</span>{/if}{m.body}
                 </span>
-                <span class="text-xs text-slate-500 dark:text-slate-400">
-                  {#if m.items === 0 && m.agendaItems > 0}
+                <span class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  {#if cancelled(m)}
+                    Cancelled
+                  {:else if results(m).length}
+                    <span class="flex flex-wrap gap-0.5" aria-hidden="true">
+                      {#each results(m) as r (r.key)}{#each Array(Math.min(r.n, 20)) as _, i (i)}<span class="size-2 rounded-full {outcomeDot[r.key]}"></span>{/each}{/each}
+                    </span>
+                    <span>{results(m).map((r) => `${r.n} ${outcomeWords[r.key]}`).join(' · ')}</span>
+                  {:else if m.items === 0 && m.agendaItems > 0}
                     {m.agendaItems} agenda {m.agendaItems === 1 ? 'item' : 'items'}
                   {:else}
                     {m.items} {m.items === 1 ? 'document' : 'documents'}{m.rollCalls ? ` · ${m.rollCalls} roll ${m.rollCalls === 1 ? 'call' : 'calls'}` : ''}

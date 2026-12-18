@@ -27,6 +27,7 @@ import (
 
 	"github.com/mpKness/civic/internal/fetch"
 	"github.com/mpKness/civic/internal/ingest"
+	"github.com/mpKness/civic/internal/photos"
 	"github.com/mpKness/civic/internal/places"
 	"github.com/mpKness/civic/internal/privacy"
 	"github.com/mpKness/civic/internal/rawstore"
@@ -50,6 +51,7 @@ Usage:
   civic [global flags] reparse [--adapter ID]
   civic [global flags] names [--kind individual|organization|official] [--by rule|override|source] [--hash NAME]
   civic [global flags] boundaries [--layers file.json] [--refresh]
+  civic [global flags] photos [--refresh]
   civic [global flags] serve [--addr :8080] [--read-only] [--allow-host names] [--show-private] [--client-ip-header H]
   civic hash-password < password
   civic version
@@ -117,7 +119,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	case "hash-password":
 		return hashPassword(os.Stdin, stdout, stderr)
-	case "fetch", "crawl", "catalog", "links", "issues", "places", "show", "reparse", "serve", "names", "boundaries":
+	case "fetch", "crawl", "catalog", "links", "issues", "places", "show", "reparse", "serve", "names", "boundaries", "photos":
 	default:
 		global.Usage()
 		return fmt.Errorf("unknown command %q", global.Arg(0))
@@ -170,6 +172,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			log.Warn("area suggestions failed", "err", err)
 		}
+		// Headshots for anyone in the roster who has none yet.
+		if res, err := photos.Fetch(ctx, st, f, false, log); err != nil {
+			log.Warn("headshots failed", "err", err)
+		} else if res.Fetched > 0 {
+			log.Info("headshots", "fetched", res.Fetched, "missing", res.Missing, "failed", res.Failed)
+		}
 	}
 
 	cmd, rest := global.Arg(0), global.Args()[1:]
@@ -196,6 +204,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return a.names(ctx, rest)
 	case "boundaries":
 		return a.boundaries(ctx, rest)
+	case "photos":
+		return a.photos(ctx, rest)
 	}
 	return fmt.Errorf("unknown command %q", cmd)
 }

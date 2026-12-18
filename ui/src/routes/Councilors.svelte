@@ -6,6 +6,8 @@
   import LocateMe from '../lib/LocateMe.svelte';
   import { seatOf, isCurrent } from '../lib/seat.js';
   import { council, current, councilName, many } from '../lib/council.svelte.js';
+  import Avatar from '../lib/Avatar.svelte';
+  import { districtBar } from '../lib/districts.js';
 
   let list = $state(null);
   let error = $state('');
@@ -50,6 +52,11 @@
       .map((m) => ({ ...m, pct: Math.round((100 * m.withMajority) / m.majorityOf) }))
       .sort((a, b) => b.pct - a.pct || b.majorityOf - a.majorityOf),
   );
+
+  // Voting stats per member from the insights (same date range).
+  let stats = $derived(new Map((insights?.members ?? []).map((m) => [m.slug, m])));
+  const yesPct = (m) => (m && m.yes + m.no ? Math.round((100 * m.yes) / (m.yes + m.no)) : null);
+  const square = (v) => (v === 'yes' ? 'bg-emerald-500' : v === 'no' ? 'bg-rose-500' : 'bg-slate-300 dark:bg-slate-600');
 
   // The first membership names the seat; others (committees) are listed by name.
   function seat(c) {
@@ -115,13 +122,35 @@
     </h2>
     <ul class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {#each members as c (c.slug)}
+        {@const st = stats.get(c.slug)}
         <li>
-          <a href="/councilors/{c.slug}" class="card group block h-full p-4 text-inherit hover:no-underline hover:ring-2 hover:ring-sky-500/40">
-            <p class="font-semibold group-hover:text-sky-700 dark:group-hover:text-sky-400">{c.name}</p>
-            <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{seat(c)}</p>
-            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              {term(seatOf(c))}{c.votes ? ` · ${c.votes} roll call ${c.votes === 1 ? 'vote' : 'votes'}` : ''}
-            </p>
+          <a href="/councilors/{c.slug}" class="card group relative block h-full overflow-hidden p-4 text-inherit hover:no-underline hover:ring-2 hover:ring-sky-500/40">
+            <span class="absolute inset-x-0 top-0 h-1 {districtBar(seatOf(c)?.district)}"></span>
+            <div class="flex items-center gap-3">
+              <Avatar name={c.name} photo={c.photo} district={seatOf(c)?.district} size="lg" />
+              <div class="min-w-0">
+                <p class="font-semibold group-hover:text-sky-700 dark:group-hover:text-sky-400">{c.name}</p>
+                <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{seat(c)}</p>
+                <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{term(seatOf(c))}</p>
+              </div>
+            </div>
+            {#if st && st.rollCalls}
+              <dl class="mt-3 grid grid-cols-3 gap-2 text-center">
+                <div class="rounded-lg bg-slate-50 py-1.5 dark:bg-slate-800/60"><dt class="text-[10px] text-slate-500 uppercase dark:text-slate-400">Votes</dt><dd class="text-sm font-semibold tabular-nums">{st.rollCalls}</dd></div>
+                <div class="rounded-lg bg-slate-50 py-1.5 dark:bg-slate-800/60"><dt class="text-[10px] text-slate-500 uppercase dark:text-slate-400">Yes</dt><dd class="text-sm font-semibold tabular-nums">{yesPct(st) ?? '—'}{yesPct(st) !== null ? '%' : ''}</dd></div>
+                <div class="rounded-lg bg-slate-50 py-1.5 dark:bg-slate-800/60" title="Times they were the only yes or the only no"><dt class="text-[10px] text-slate-500 uppercase dark:text-slate-400">Alone</dt><dd class="text-sm font-semibold tabular-nums">{st.alone}</dd></div>
+              </dl>
+              {#if st.last?.length}
+                <div class="mt-3 flex items-center gap-2">
+                  <span class="text-[10px] text-slate-500 uppercase dark:text-slate-400">Latest</span>
+                  <span class="flex gap-0.5" role="img" aria-label="Latest votes, newest first: {st.last.join(', ')}">
+                    {#each st.last as v, i (i)}<span class="size-3 rounded-sm {square(v)}" title={v}></span>{/each}
+                  </span>
+                </div>
+              {/if}
+            {:else if c.votes}
+              <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">{c.votes} roll call {c.votes === 1 ? 'vote' : 'votes'}</p>
+            {/if}
           </a>
         </li>
       {/each}

@@ -43,7 +43,17 @@ type insightMemberJSON struct {
 	WithMajority int             `json:"withMajority"`
 	MajorityOf   int             `json:"majorityOf"`
 	Sponsorship  sponsorshipJSON `json:"sponsorship"`
+	// Last holds this member's latest votes, newest first (yes, no,
+	// absent, ...), at most lastVotes of them.
+	Last []string `json:"last"`
+	// Alone counts roll calls with both yes and no votes where this member
+	// was the only yes or the only no.
+	Alone int    `json:"alone"`
+	Photo string `json:"photo,omitempty"`
 }
+
+// lastVotes is how many recent votes insights list per member.
+const lastVotes = 10
 
 // sponsorshipJSON counts documents a member introduced, alone or with others.
 type sponsorshipJSON struct {
@@ -130,7 +140,12 @@ func (s *Server) insights(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, buildInsights(councilOrder(onCouncil(all, council)), votes, docs))
+	out := buildInsights(councilOrder(onCouncil(all, council)), votes, docs)
+	photos := s.photoPaths(r)
+	for i := range out.Members {
+		out.Members[i].Photo = photos[out.Members[i].Slug]
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func buildInsights(members []store.Member, votes []store.RollCallVote, docs []store.IntroducedDocument) insightsJSON {
@@ -138,7 +153,7 @@ func buildInsights(members []store.Member, votes []store.RollCallVote, docs []st
 	out := insightsJSON{Members: []insightMemberJSON{}, UnmatchedSponsors: []string{}}
 	for i, m := range members {
 		idx[m.Person.ID] = i
-		im := insightMemberJSON{Name: m.Person.DisplayName, Slug: m.Slug, Short: m.Person.DisplayName}
+		im := insightMemberJSON{Name: m.Person.DisplayName, Slug: m.Slug, Short: m.Person.DisplayName, Last: []string{}}
 		if family, _, ok := strings.Cut(m.Person.SortName, ","); ok {
 			im.Short = strings.TrimSpace(family)
 		}
@@ -156,6 +171,12 @@ func buildInsights(members []store.Member, votes []store.RollCallVote, docs []st
 		return g
 	}
 	out.Alignment.All, out.Alignment.Split = grid(), grid()
+	type dated struct {
+		date string
+		rc   model.ID
+		v    model.VoteValue
+	}
+	recent := make([][]dated, n)
 
 	for start := 0; start < len(votes); {
 		end := start
@@ -192,6 +213,7 @@ func buildInsights(members []store.Member, votes []store.RollCallVote, docs []st
 			}
 			m := &out.Members[i]
 			m.RollCalls++
+			recent[i] = append(recent[i], dated{v.Date.String(), v.RollCallID, v.Value})
 			switch v.Value {
 			case model.VoteYes, model.VoteNo:
 				isYes := v.Value == model.VoteYes
@@ -209,6 +231,9 @@ func buildInsights(members []store.Member, votes []store.RollCallVote, docs []st
 				}
 			default:
 				m.Other++
+			}
+			if split && ((v.Value == model.VoteYes && yes == 1) || (v.Value == model.VoteNo && no == 1)) {
+				m.Alone++
 			}
 		}
 		for a := range cast {
@@ -228,6 +253,18 @@ func buildInsights(members []store.Member, votes []store.RollCallVote, docs []st
 					out.Alignment.Split[i][j][1]++
 				}
 			}
+		}
+	}
+
+	for i, ds := range recent {
+		sort.Slice(ds, func(a, b int) bool {
+			if ds[a].date != ds[b].date {
+				return ds[a].date > ds[b].date
+			}
+			return ds[a].rc > ds[b].rc
+		})
+		for k := 0; k < len(ds) && k < lastVotes; k++ {
+			out.Members[i].Last = append(out.Members[i].Last, string(ds[k].v))
 		}
 	}
 

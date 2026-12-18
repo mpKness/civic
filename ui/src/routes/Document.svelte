@@ -6,6 +6,11 @@
   import LinkReview from '../lib/LinkReview.svelte';
   import AreaReview from '../lib/AreaReview.svelte';
   import { areaHref, placeKindLabels } from '../lib/areas.js';
+  import TopicTag from '../lib/TopicTag.svelte';
+  import OutcomePill from '../lib/OutcomePill.svelte';
+  import SeatDots from '../lib/SeatDots.svelte';
+  import PersonName from '../lib/PersonName.svelte';
+  import { docOutcome, outcomeDot, shortDate } from '../lib/outcome.js';
 
   let { number } = $props();
 
@@ -45,6 +50,39 @@
   let docRefs = $derived(refs.filter((r) => r.status !== 'code'));
   let codeRefs = $derived(refs.filter((r) => r.status === 'code'));
 
+  // The final vote: the last roll call that isn't on an amendment.
+  let votes = $derived.by(() => {
+    if (!doc) return [];
+    const out = [];
+    for (const e of doc.events) {
+      for (const m of e.motions) for (const rc of m.rollCalls) out.push({ e, m, rc, amendment: !!m.amendment });
+      for (const rc of e.rollCalls) out.push({ e, m: null, rc, amendment: false });
+    }
+    return out;
+  });
+  let finalVote = $derived([...votes].reverse().find((v) => !v.amendment) ?? null);
+  let groupOf = (rc, value) => rc.groups.filter((g) => g.value === value).flatMap((g) => g.names);
+  let finalNo = $derived(finalVote ? groupOf(finalVote.rc, 'no') : []);
+  let finalYes = $derived(finalVote ? groupOf(finalVote.rc, 'yes').length : 0);
+  let meetingCount = $derived(doc ? new Set(doc.events.filter((e) => e.date).map((e) => e.date + '|' + e.body)).size : 0);
+  let outcome = $derived(doc ? docOutcome(doc) : null);
+  let firstMotion = $derived(doc ? doc.events.flatMap((e) => e.motions).find((m) => !m.amendment && m.mover) : null);
+
+  // Tabs for the long sections; counts show what's inside.
+  let tab = $state('history');
+  let tabs = $derived(
+    doc
+      ? [
+          ['history', 'History', doc.events.length],
+          ['related', 'Related', doc.links.length],
+          ['cited', 'Cited', doc.references.length],
+          ['amendments', 'Amendments', doc.amendments.length],
+          ['testimony', 'Testimony', doc.testimony.total],
+          ['files', 'Files', doc.files.length],
+        ].filter(([k, , n]) => n > 0 || k === 'history' || (k === 'testimony' && doc.council !== 'metro-council'))
+      : [],
+  );
+
   let maxCount = $derived(doc ? Math.max(1, ...doc.testimony.counts.map((c) => c.count)) : 1);
 </script>
 
@@ -69,23 +107,126 @@
   </div>
 {:else}
   <header class="mt-4">
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
       <span class="font-mono text-sm font-medium text-slate-600 dark:text-slate-400">{doc.number}</span>
       <span class="text-sm text-slate-500">·</span>
       <span class="text-sm text-slate-600 dark:text-slate-400">{human(doc.docType)}</span>
-      <StatusBadge status={doc.status} text={doc.statusRaw} />
+      {#if doc.emergency}<span class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-300" title="Takes effect right away instead of after 30 days">Emergency</span>{/if}
+      <TopicTag topic={doc.topic} href={doc.topic ? '/documents?topic=' + doc.topic.key : ''} />
       {#if doc.amendedByBody}
         <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">Amended</span>
       {/if}
     </div>
-    <h1 class="mt-2 text-xl leading-snug font-semibold tracking-tight text-balance sm:text-2xl">{doc.title}</h1>
+    <h1 class="mt-2 text-xl leading-snug font-semibold tracking-tight text-balance sm:text-2xl">{doc.shortTitle || doc.cleanTitle || doc.title}</h1>
     {#if doc.shortTitle}
-      <p class="mt-1 text-slate-600 dark:text-slate-400">{doc.shortTitle}</p>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">{doc.cleanTitle || doc.title}</p>
     {/if}
   </header>
 
+  <!-- At a glance -->
+  <section class="card mt-5 overflow-hidden">
+    <div class="grid gap-px bg-slate-100 sm:grid-cols-2 lg:grid-cols-4 dark:bg-slate-800">
+      <div class="bg-white p-4 dark:bg-slate-900">
+        <p class="label">Where it stands</p>
+        <div class="mt-1.5 flex items-center gap-2">
+          <OutcomePill key={outcome.key} label={outcome.label} title={doc.statusRaw} />
+        </div>
+        <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{doc.statusRaw || human(doc.status)}{doc.finalActionDate ? ` · ${shortDate(doc.finalActionDate)}` : ''}</p>
+      </div>
+      <div class="bg-white p-4 dark:bg-slate-900">
+        <p class="label">Final vote</p>
+        {#if finalVote}
+          <p class="mt-1 text-lg font-semibold tabular-nums">{finalYes}–{finalNo.length}</p>
+          <div class="mt-1"><SeatDots groups={finalVote.rc.groups} size="sm" /></div>
+        {:else}
+          <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-400">No roll call recorded</p>
+        {/if}
+      </div>
+      <div class="bg-white p-4 dark:bg-slate-900">
+        <p class="label">{doc.effectiveDate ? 'Takes effect' : doc.next ? 'Next up' : 'Effective'}</p>
+        {#if !doc.effectiveDate && ['failed', 'withdrawn'].includes(doc.status)}
+          <p class="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Doesn't take effect</p>
+        {:else}
+          <p class="mt-1 text-lg font-semibold">{doc.effectiveDate ? shortDate(doc.effectiveDate) : doc.next ? shortDate(doc.next) : '—'}</p>
+        {/if}
+        {#if doc.emergency && doc.effectiveDate}<p class="text-xs text-slate-500 dark:text-slate-400">Emergency: right away</p>{/if}
+      </div>
+      <div class="bg-white p-4 dark:bg-slate-900">
+        <p class="label">Path so far</p>
+        <p class="mt-1 text-sm"><span class="text-lg font-semibold tabular-nums">{meetingCount}</span> {meetingCount === 1 ? 'meeting' : 'meetings'}</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400">{doc.amendments.length} {doc.amendments.length === 1 ? 'amendment' : 'amendments'} · {doc.testimony.total} written testimony</p>
+      </div>
+    </div>
+
+    {#if doc.summary}
+      <div class="border-t border-slate-100 p-4 dark:border-slate-800">
+        <p class="label">What it does</p>
+        <p class="mt-1 text-sm leading-relaxed text-slate-700 dark:text-slate-300">{doc.summary}</p>
+      </div>
+    {/if}
+
+    <div class="grid gap-4 border-t border-slate-100 p-4 text-sm sm:grid-cols-3 dark:border-slate-800">
+      <div>
+        <p class="label">Brought by</p>
+        <p class="mt-0.5">{doc.introducedBy || doc.department || 'Not recorded'}</p>
+        {#if doc.introducedBy && doc.department}<p class="text-xs text-slate-500 dark:text-slate-400">{doc.department}</p>{/if}
+      </div>
+      <div>
+        <p class="label">Moved and seconded</p>
+        {#if firstMotion}
+          <p class="mt-0.5"><PersonName n={firstMotion.mover} />{#if firstMotion.seconder}, <PersonName n={firstMotion.seconder} />{/if}</p>
+        {:else}
+          <p class="mt-0.5 text-slate-500 dark:text-slate-400">Not recorded</p>
+        {/if}
+      </div>
+      <div>
+        <p class="label">Voted no</p>
+        {#if finalNo.length}
+          <p class="mt-0.5">{#each finalNo as n, i}{i ? ', ' : ''}<PersonName {n} />{/each}</p>
+        {:else}
+          <p class="mt-0.5 text-slate-500 dark:text-slate-400">{finalVote ? 'No one' : '—'}</p>
+        {/if}
+      </div>
+    </div>
+  </section>
+
+  <!-- Journey -->
+  {#if doc.events.length}
+    <section class="card mt-5 p-4">
+      <p class="label">Its path</p>
+      <ol class="mt-3 flex gap-0 overflow-x-auto pb-1">
+        {#each doc.events as e, i (e.seq)}
+          <li class="relative min-w-[7.5rem] flex-1 pr-3">
+            <div class="flex items-center">
+              <span class="size-3 shrink-0 rounded-full {outcomeDot[e.outcome] ?? outcomeDot.heard}"></span>
+              {#if i < doc.events.length - 1 || doc.next}<span class="h-0.5 flex-1 bg-slate-200 dark:bg-slate-700"></span>{/if}
+            </div>
+            <p class="mt-1.5 text-xs font-semibold">{shortDate(e.date) || 'No date'}</p>
+            <p class="text-xs text-slate-600 dark:text-slate-400">{e.outcomeLabel || e.actionRaw}</p>
+            {#if e.meeting}<a href={e.meeting} class="text-[11px]">{e.body || 'Meeting'}</a>{:else}<p class="text-[11px] text-slate-500">{e.body}</p>{/if}
+          </li>
+        {/each}
+        {#if doc.next}
+          <li class="relative min-w-[7.5rem] flex-1">
+            <span class="block size-3 rounded-full {outcomeDot.scheduled}"></span>
+            <p class="mt-1.5 text-xs font-semibold">{shortDate(doc.next)}</p>
+            <p class="text-xs text-sky-700 dark:text-sky-400">Scheduled</p>
+          </li>
+        {/if}
+      </ol>
+    </section>
+  {/if}
+
   <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-    <div class="space-y-6">
+    <div class="space-y-4">
+      <div class="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800" role="tablist">
+        {#each tabs as [k, label, n] (k)}
+          <button role="tab" aria-selected={tab === k} class="-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium {tab === k ? 'border-sky-600 text-sky-700 dark:border-sky-400 dark:text-sky-300' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'}" onclick={() => (tab = k)}>
+            {label}{#if n}<span class="ml-1 text-xs text-slate-500">{n}</span>{/if}
+          </button>
+        {/each}
+      </div>
+      {#if tab === 'history'}
       <section class="card p-5">
         <h2 class="text-base font-semibold">History</h2>
         {#if doc.events.length === 0}
@@ -113,7 +254,8 @@
         {/if}
       </section>
 
-      {#if doc.links.length}
+      {/if}
+      {#if tab === 'related' && doc.links.length}
         <section class="card p-5">
           <h2 class="text-base font-semibold">Related documents <span class="font-normal text-slate-500">({doc.links.length})</span></h2>
           <ul class="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
@@ -127,7 +269,7 @@
         </section>
       {/if}
 
-      {#if doc.references.length}
+      {#if tab === 'cited' && doc.references.length}
         <section class="card p-5">
           <h2 class="text-base font-semibold">Cited in the text <span class="font-normal text-slate-500">({doc.references.length})</span></h2>
           <ul class="mt-3 space-y-3 text-sm">
@@ -161,7 +303,7 @@
         </section>
       {/if}
 
-      {#if doc.amendments.length}
+      {#if tab === 'amendments' && doc.amendments.length}
         <section class="card p-5">
           <h2 class="text-base font-semibold">Amendments <span class="font-normal text-slate-500">({doc.amendments.length})</span></h2>
           <ul class="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
@@ -177,6 +319,7 @@
         </section>
       {/if}
 
+      {#if tab === 'testimony'}
       <section class="card p-5">
         <h2 class="text-base font-semibold">Written testimony <span class="font-normal text-slate-500">({doc.testimony.total})</span></h2>
         {#if doc.testimony.total === 0}
@@ -237,6 +380,20 @@
           </div>
         {/if}
       </section>
+      {/if}
+      {#if tab === 'files' && doc.files.length}
+        <section class="card p-5">
+          <h2 class="text-base font-semibold">Files <span class="font-normal text-slate-500">({doc.files.length})</span></h2>
+          <ul class="mt-3 space-y-2.5 text-sm">
+            {#each doc.files as f, i (i)}
+              <li>
+                <a href={f.url} target="_blank" rel="noopener" class="break-words">{f.label || f.url}</a>
+                <p class="text-xs text-slate-500">{human(f.kind)}{f.size ? ` · ${f.size}` : ''}{f.downloaded ? ' · saved' : ''}</p>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
     </div>
 
     <aside class="space-y-6">
@@ -298,19 +455,6 @@
         </section>
       {/if}
 
-      {#if doc.files.length}
-        <section class="card p-5">
-          <h2 class="text-base font-semibold">Files <span class="font-normal text-slate-500">({doc.files.length})</span></h2>
-          <ul class="mt-3 space-y-2.5 text-sm">
-            {#each doc.files as f, i (i)}
-              <li>
-                <a href={f.url} target="_blank" rel="noopener" class="break-words">{f.label || f.url}</a>
-                <p class="text-xs text-slate-500">{human(f.kind)}{f.size ? ` · ${f.size}` : ''}{f.downloaded ? ' · saved' : ''}</p>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
     </aside>
   </div>
 {/if}
