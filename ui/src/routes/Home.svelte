@@ -13,6 +13,7 @@
   import VoteBar from '../lib/VoteBar.svelte';
   import Avatar from '../lib/Avatar.svelte';
   import PersonName from '../lib/PersonName.svelte';
+  import { follows, checkAll, hrefOf, unfollow } from '../lib/follows.svelte.js';
 
   let week = $state(null);
   let error = $state('');
@@ -22,6 +23,16 @@
   let seq = 0;
 
   let start = $derived(route.query.get('week') ?? '');
+
+  // Followed searches: count what's new since each was last opened.
+  $effect(() => {
+    if (follows.list.length) checkAll();
+  });
+  let search = $state('');
+  function goSearch(e) {
+    e.preventDefault();
+    if (search.trim()) navigate('/documents?q=' + encodeURIComponent(search.trim()));
+  }
   let layer = $derived(current()?.kind === 'regional' ? 'metro_district' : 'council_district');
   let district = $derived(myDistrict(layer));
   let mine = $derived(district ? councilors.filter((c) => isCurrent(c) && seatOf(c)?.district === district) : []);
@@ -234,6 +245,32 @@
     </div>
 
     <aside class="flex min-w-0 flex-[1_1_320px] flex-col gap-6">
+      <section class="card p-5" aria-labelledby="following">
+        <h2 id="following" class="label">{follows.list.length ? 'Following' : 'Follow what you care about'}</h2>
+        <form class="mt-2" role="search" onsubmit={goSearch}>
+          <label>
+            <span class="sr-only">Search every document</span>
+            <input class="input" type="search" placeholder="A street, a park, a subject…" bind:value={search} />
+          </label>
+        </form>
+        {#if follows.list.length}
+          <ul class="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+            {#each follows.list as f (f.key)}
+              {@const c = follows.counts[f.key]}
+              <li class="flex items-center gap-2 py-2">
+                <a href={hrefOf(f)} class="min-w-0 flex-1 truncate text-sm font-medium text-slate-800 dark:text-slate-200" title={f.label}>{f.label}</a>
+                {#if c?.count}
+                  <a href={hrefOf(f)} class="shrink-0 rounded-full bg-sky-600 px-2 py-0.5 text-xs font-semibold text-white hover:no-underline">{c.count} new</a>
+                {/if}
+                <button class="shrink-0 rounded px-1 text-slate-400 hover:text-rose-600" title="Stop following" aria-label="Stop following {f.label}" onclick={() => unfollow(f.key)}>×</button>
+              </li>
+            {/each}
+          </ul>
+          <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Saved in this browser only.</p>
+        {:else}
+          <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">Search every word of every document, then press <span class="font-semibold">Follow this search</span> to see new matches here. No account needed.</p>
+        {/if}
+      </section>
       {#if week.next}
         {@const n = week.next}
         <section class="card p-5" aria-labelledby="coming-up">

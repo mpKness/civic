@@ -157,6 +157,18 @@ database with search and filters; click a document for its full history,
 roll calls, amendments, files and testimony summary. Names of private
 individuals in testimony are withheld, as in `civic show`.
 
+Search covers every word of each document's page, not just titles:
+`"exact words"`, `OR` and `-word` work, and word endings match (parks finds
+park and parking). Best matches come first, with the matching passage
+shown. Below the results, **Related** lists documents connected to them
+without using the same words (citations either way, approved links, shared
+approved Issues). **Follow this search** saves the search in the visitor's
+browser (no account; the server stores nothing), and the home page then
+shows how many new documents match each followed search. The page text is
+indexed when pages are parsed, so after upgrading run `civic reparse` once
+(`scripts/run-local.sh --reparse`); until then search covers titles,
+numbers, bureaus, sponsors and summaries.
+
 The Review page lists suggested issues and links: rename and approve an
 issue, or pick a link's type and approve it. Approved issues get a page
 under Issues with a timeline of every document's history, and each

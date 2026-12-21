@@ -11,6 +11,9 @@ type DocumentGraph struct {
 	Files       []DocumentFile
 	References  []Reference
 	Places      []Place
+	// Text is the page's readable text (no history table), kept only in
+	// the search index.
+	Text string
 }
 
 // EventGraph is one history entry with its motions and roll calls.

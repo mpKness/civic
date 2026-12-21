@@ -99,11 +99,9 @@ func (f VoteFilter) where(dateCol string) (string, []any) {
 		where = append(where, dateCol+` <= ?`)
 		args = append(args, f.Until.String())
 	}
-	if q := strings.TrimSpace(f.Query); q != "" {
-		like := "%" + escapeLike(q) + "%"
-		where = append(where, `(d.external_id = ? OR d.title LIKE ? ESCAPE '\' OR d.short_title LIKE ? ESCAPE '\'
-			OR d.id IN (SELECT document_id FROM document_identifier WHERE value = ?))`)
-		args = append(args, q, like, like, q)
+	if cond, a := searchCond(f.Query); cond != "" {
+		where = append(where, cond)
+		args = append(args, a...)
 	}
 	if f.JurisdictionID != 0 {
 		where = append(where, `d.jurisdiction_id = ?`)
