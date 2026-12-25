@@ -33,6 +33,9 @@ type documentSummaryJSON struct {
 	LastActivity string `json:"lastActivity"`
 	Events       int    `json:"events"`
 	Council      string `json:"council,omitempty"` // council (body slug) of the document's jurisdiction
+	// Snippet is page text around the search words, which sit between
+	// \u0002 and \u0003; only on search results that match the page text.
+	Snippet string `json:"snippet,omitempty"`
 	glanceFields
 }
 
@@ -187,10 +190,31 @@ type testimonyItemJSON struct {
 }
 
 func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
+	f, topic, ok := s.documentFilter(w, r)
+	if !ok {
+		return
+	}
+	docs, more, err := s.findDocuments(r, f, topic)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	list, err := s.summariesJSON(r, docs)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, documentListJSON{Documents: list, More: more, Offset: f.Offset, Limit: f.Limit})
+}
+
+// documentFilter reads the document list's query parameters (q, status,
+// type, area, since, until, limit, offset, view, sort, council) and the
+// topic. It answers the request itself and returns false when one is bad.
+func (s *Server) documentFilter(w http.ResponseWriter, r *http.Request) (store.DocumentFilter, string, bool) {
 	q := r.URL.Query()
 	council, ok := s.councilParam(w, r)
 	if !ok {
-		return
+		return store.DocumentFilter{}, "", false
 	}
 	f := store.DocumentFilter{
 		Query:          q.Get("q"),
@@ -203,25 +227,25 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 		layer, name, ok := strings.Cut(a, ":")
 		if !ok || layer == "" || name == "" {
 			s.badRequest(w, "area must be layer:name, e.g. council_district:3")
-			return
+			return f, "", false
 		}
 		f.AreaLayer, f.AreaName = layer, name
 	}
 	if f.Since, err = optDate(q.Get("since")); err != nil {
 		s.badRequest(w, "since: "+err.Error())
-		return
+		return f, "", false
 	}
 	if f.Until, err = optDate(q.Get("until")); err != nil {
 		s.badRequest(w, "until: "+err.Error())
-		return
+		return f, "", false
 	}
 	if f.Limit, err = optInt(q.Get("limit"), 50); err != nil || f.Limit < 1 || f.Limit > 200 {
 		s.badRequest(w, "limit must be 1 to 200")
-		return
+		return f, "", false
 	}
 	if f.Offset, err = optInt(q.Get("offset"), 0); err != nil || f.Offset < 0 {
 		s.badRequest(w, "offset must be 0 or more")
-		return
+		return f, "", false
 	}
 	switch q.Get("view") {
 	case "":
@@ -236,21 +260,35 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 		f.CloseVotes, f.CloseMargin = true, closeMargin
 	default:
 		s.badRequest(w, "view must be upcoming, emergency or close")
-		return
+		return f, "", false
 	}
-	topic := q.Get("topic")
-	var docs []store.DocumentSummary
-	var more bool
+	// A search lists the best matches first unless asked for the newest.
+	switch q.Get("sort") {
+	case "":
+		if strings.TrimSpace(f.Query) != "" {
+			f.Sort = store.SortRelevance
+		}
+	case store.SortRelevance, store.SortNewest:
+		f.Sort = q.Get("sort")
+	default:
+		s.badRequest(w, "sort must be relevance or newest")
+		return f, "", false
+	}
+	return f, q.Get("topic"), true
+}
+
+// findDocuments returns f's page of documents, on topic when it is set.
+func (s *Server) findDocuments(r *http.Request, f store.DocumentFilter, topic string) ([]store.DocumentSummary, bool, error) {
 	if topic == "" {
-		docs, more, err = s.store.ListDocuments(r.Context(), f)
-	} else {
-		docs, more, err = s.documentsOnTopic(r, f, topic)
+		return s.store.ListDocuments(r.Context(), f)
 	}
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	out := documentListJSON{Documents: []documentSummaryJSON{}, More: more, Offset: f.Offset, Limit: f.Limit}
+	return s.documentsOnTopic(r, f, topic)
+}
+
+// summariesJSON turns document rows into list entries with their glance
+// fields.
+func (s *Server) summariesJSON(r *http.Request, docs []store.DocumentSummary) ([]documentSummaryJSON, error) {
+	out := make([]documentSummaryJSON, 0, len(docs))
 	councils := s.councilSlugs(r)
 	ids := make([]model.ID, 0, len(docs))
 	for _, d := range docs {
@@ -258,17 +296,17 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
 	}
 	glances, err := s.store.DocumentGlances(r.Context(), ids, today())
 	if err != nil {
-		s.serverError(w, r, err)
-		return
+		return nil, err
 	}
 	for _, d := range docs {
-		out.Documents = append(out.Documents, documentSummaryJSON{
+		out = append(out, documentSummaryJSON{
 			Number: d.ExternalID, DocType: d.DocType, Title: d.Title, ShortTitle: d.ShortTitle,
 			Status: string(d.Status), StatusRaw: d.StatusRaw, LastActivity: d.LastActivity.String(), Events: d.Events,
-			Council: councils[d.JurisdictionID], glanceFields: glanceOf(d.DocType, d.Title, d.ShortTitle, glances[d.ID]),
+			Council: councils[d.JurisdictionID], Snippet: d.Snippet,
+			glanceFields: glanceOf(d.DocType, d.Title, d.ShortTitle, glances[d.ID]),
 		})
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 // documentsOnTopic returns f's page of documents on topic. Topics are

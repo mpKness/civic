@@ -10,7 +10,7 @@ import (
 
 // DocumentFilter narrows ListDocuments. Zero values mean "any".
 type DocumentFilter struct {
-	Query   string // matched against number, identifiers and titles
+	Query   string // full text (see ftsQuery), plus exact numbers and title substrings
 	Status  string // normalized status, e.g. "passed"
 	DocType string
 	Since   model.Date // last activity on or after
@@ -28,9 +28,20 @@ type DocumentFilter struct {
 	// CloseMargin votes or fewer.
 	CloseVotes  bool
 	CloseMargin int
-	Limit       int // default 50
-	Offset      int
+	// IDs keeps only these documents.
+	IDs []model.ID
+	// Sort is SortNewest (the default) or SortRelevance (best match first;
+	// needs Query).
+	Sort   string
+	Limit  int // default 50
+	Offset int
 }
+
+// Sort orders for DocumentFilter.
+const (
+	SortNewest    = "newest"
+	SortRelevance = "relevance"
+)
 
 // DocumentSummary is one row of a document listing.
 type DocumentSummary struct {
@@ -45,6 +56,10 @@ type DocumentSummary struct {
 	LastActivity   model.Date // latest history date, else final action date
 	Events         int
 	Department     string
+	// Snippet is a passage of the page text around the search words, with
+	// them between SnippetOpen and SnippetClose; "" when the match is not
+	// in the page text.
+	Snippet string
 }
 
 // lastActivitySQL is the date a document was last acted on.
@@ -58,11 +73,30 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 	}
 	var where []string
 	var args []any
+	// The search join comes first in the query, so its argument does too.
+	var join string
+	var joinArgs []any
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + escapeLike(q) + "%"
-		where = append(where, `(d.external_id = ? OR d.title LIKE ? ESCAPE '\' OR d.short_title LIKE ? ESCAPE '\'
-			OR d.id IN (SELECT document_id FROM document_identifier WHERE value = ?))`)
+		cond := `d.external_id = ? OR d.title LIKE ? ESCAPE '\' OR d.short_title LIKE ? ESCAPE '\'
+			OR d.id IN (SELECT document_id FROM document_identifier WHERE value = ?)`
 		args = append(args, q, like, like, q)
+		if fq := ftsQuery(f.Query); fq != "" {
+			join = `LEFT JOIN (SELECT rowid, bm25(document_fts, ` + bm25Weights + `) AS rank,
+				snippet(document_fts, 3, '` + SnippetOpen + `', '` + SnippetClose + `', '…', 24) AS snip
+				FROM document_fts WHERE document_fts MATCH ?) m ON m.rowid = d.id`
+			joinArgs = append(joinArgs, fq)
+			cond = `match_rank IS NOT NULL OR ` + cond
+		}
+		where = append(where, "("+cond+")")
+	}
+	if len(f.IDs) > 0 {
+		ph := make([]string, len(f.IDs))
+		for i, id := range f.IDs {
+			ph[i] = "?"
+			args = append(args, id)
+		}
+		where = append(where, `d.id IN (`+strings.Join(ph, ",")+`)`)
 	}
 	if f.Status != "" {
 		where = append(where, `d.status = ?`)
@@ -100,20 +134,33 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 	q := `SELECT * FROM (
 		SELECT d.id, d.jurisdiction_id, d.external_id, d.doc_type, d.title, d.status, d.status_raw, d.short_title,
 			` + lastActivitySQL + ` AS last_activity,
-			(SELECT count(*) FROM document_event e WHERE e.document_id = d.id) AS events, d.department
-		FROM document d) d`
+			(SELECT count(*) FROM document_event e WHERE e.document_id = d.id) AS events, d.department,
+			` + matchCols(join) + `
+		FROM document d ` + join + `) d`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += ` ORDER BY last_activity DESC, external_id DESC LIMIT ? OFFSET ?`
-	args = append(args, f.Limit+1, f.Offset)
+	if f.Sort == SortRelevance && join != "" {
+		// Exact number matches first, then the best text matches.
+		q += ` ORDER BY (external_id = ?) DESC, match_rank IS NULL, match_rank, last_activity DESC, external_id DESC`
+		args = append(args, strings.TrimSpace(f.Query))
+	} else {
+		q += ` ORDER BY last_activity DESC, external_id DESC`
+	}
+	q += ` LIMIT ? OFFSET ?`
+	args = append(append(joinArgs, args...), f.Limit+1, f.Offset)
 
 	var out []DocumentSummary
 	err := s.each(ctx, q, args, func(r *sql.Rows) error {
 		var d DocumentSummary
 		var status, last string
-		if err := r.Scan(&d.ID, &d.JurisdictionID, &d.ExternalID, &d.DocType, &d.Title, &status, &d.StatusRaw, &d.ShortTitle, &last, &d.Events, &d.Department); err != nil {
+		var snip sql.NullString
+		var rank sql.NullFloat64
+		if err := r.Scan(&d.ID, &d.JurisdictionID, &d.ExternalID, &d.DocType, &d.Title, &status, &d.StatusRaw, &d.ShortTitle, &last, &d.Events, &d.Department, &rank, &snip); err != nil {
 			return err
+		}
+		if strings.Contains(snip.String, SnippetOpen) {
+			d.Snippet = snip.String
 		}
 		d.Status, d.LastActivity = model.DocumentStatus(status), dateOf(last)
 		out = append(out, d)
@@ -169,6 +216,14 @@ func (s *Store) PersonNames(ctx context.Context) (map[model.ID]string, error) {
 		return nil
 	})
 	return out, err
+}
+
+// matchCols selects the search rank and snippet, or NULLs without a search.
+func matchCols(join string) string {
+	if join == "" {
+		return `NULL AS match_rank, NULL AS snip`
+	}
+	return `m.rank AS match_rank, m.snip AS snip`
 }
 
 func escapeLike(s string) string {

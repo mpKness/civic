@@ -109,8 +109,13 @@ func ParseDocument(rec model.SourceRecord, body []byte) (*model.DocumentGraph, [
 		self[x.Value] = true
 	}
 	g.References = extractReferences(article, self, rec.ID)
+	// Public communications list members of the public who signed up to
+	// speak, and appointments carry appointees' bios and home
+	// neighborhoods: neither page's text is searchable or placed on the
+	// map, only its title.
 	if !skipPlaces(d.DocType, d.Title) {
-		g.Places = extractPlaces(d.Title, placeText(article), rec.ID)
+		g.Text = placeText(article)
+		g.Places = extractPlaces(d.Title, g.Text, rec.ID)
 	}
 
 	links = append(links, source.Link{URL: strings.TrimSuffix(d.CanonicalURL, "/") + "/testimony", Kind: source.KindTestimony, Follow: true, Note: docNumber})

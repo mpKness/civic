@@ -55,6 +55,12 @@ func TestDocumentHeader(t *testing.T) {
 	if d.AdapterID != AdapterID || d.SourceRecordID != 7 {
 		t.Errorf("provenance: adapter %q record %d", d.AdapterID, d.SourceRecordID)
 	}
+	// The page text for search holds the ordinance itself but not the
+	// history table.
+	if !strings.Contains(g.Text, "storage capacity") || strings.Contains(g.Text, "Document history") {
+		t.Errorf("text (%d bytes) missing the body or holding the history", len(g.Text))
+	}
+	t.Logf("search text: %d bytes", len(g.Text))
 }
 
 func TestDocumentFilesAndAmendments(t *testing.T) {
@@ -374,5 +380,32 @@ func TestSummarize(t *testing.T) {
 	a := strings.Repeat("a", 170) + "."
 	if got := summarize(a + " Next sentence. And more."); got != a {
 		t.Errorf("summarize kept more than needed: %q", got)
+	}
+}
+
+// Speakers' names on public communication pages and appointees' bios must
+// not reach the search index.
+func TestPrivatePagesHaveNoSearchText(t *testing.T) {
+	page := func(badge, title string) string {
+		return `<html><head><link rel="canonical" href="https://www.portland.gov/council/documents/x/1"></head><body>
+<h1 class="page-title">` + title + `</h1><div id="block-cloudy-content"><article>
+<span class="badge">` + badge + `</span><div class="field--name-field-full-document-title">` + title + `</div>
+<p>Jane Example - Shelters near my house on SE Example St</p></article></div></body></html>`
+	}
+	for _, c := range []struct {
+		badge, title string
+		want         bool
+	}{
+		{"Public communication", "Public comment", false},
+		{"Ordinance", "Appoint members to the Example Board", false},
+		{"Ordinance", "Fund shelters", true},
+	} {
+		g, _, err := ParseDocument(model.SourceRecord{ID: 1, URL: "https://www.portland.gov/council/documents/x/1"}, []byte(page(c.badge, c.title)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(g.Text, "Jane Example"); got != c.want {
+			t.Errorf("%s %q (type %q): text has the name = %v, want %v", c.badge, c.title, g.Document.DocType, got, c.want)
+		}
 	}
 }

@@ -42,6 +42,9 @@ func (s *Store) SaveDocument(ctx context.Context, g *model.DocumentGraph) error 
 		if err != nil {
 			return fmt.Errorf("upsert document: %w", err)
 		}
+		if err := indexDocument(ctx, tx, g); err != nil {
+			return err
+		}
 
 		fetched := map[string]model.ID{}
 		rows, err := tx.QueryContext(ctx, `SELECT url, fetched_record_id FROM document_file WHERE document_id = ? AND fetched_record_id IS NOT NULL`, d.ID)
