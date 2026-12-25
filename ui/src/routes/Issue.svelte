@@ -7,6 +7,8 @@
   import TopicTag from '../lib/TopicTag.svelte';
   import OutcomePill from '../lib/OutcomePill.svelte';
   import VoteBar from '../lib/VoteBar.svelte';
+  import Evidence from '../lib/Evidence.svelte';
+  import IssueSearches from '../lib/IssueSearches.svelte';
   import PersonName from '../lib/PersonName.svelte';
   import { docOutcome, outcomeDot, shortDate } from '../lib/outcome.js';
 
@@ -229,7 +231,7 @@
             {#each additions as d (d.number)}
               <li>
                 <DocRef doc={{ ...d, stored: true }} />
-                {#if d.evidence}<p class="mt-1 text-xs text-slate-500">{d.evidence}</p>{/if}
+                {#if d.evidence}<Evidence text={d.evidence} />{/if}
                 {#if !config.readOnly && issue.status === 'approved'}
                   <div class="mt-1.5 flex gap-2">
                     <button class="btn-primary py-1" onclick={() => member(d.number, 'approved')} disabled={busy}>Add</button>
@@ -241,6 +243,8 @@
           </ul>
         </section>
       {/if}
+
+      {#if !config.readOnly && issue.status === 'approved'}<IssueSearches {issue} {act} {busy} />{/if}
 
       {#if !config.readOnly}
         {#if confirmDelete}

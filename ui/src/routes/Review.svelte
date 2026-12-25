@@ -5,6 +5,7 @@
   import { route, navigate } from '../lib/router.svelte.js';
   import LinkReview from '../lib/LinkReview.svelte';
   import DocRef from '../lib/DocRef.svelte';
+  import IssueAdditions from '../lib/IssueAdditions.svelte';
   import AreaReview from '../lib/AreaReview.svelte';
 
   document.title = 'Review · civic';
@@ -36,6 +37,17 @@
         for (const i of d.issues) titles[i.id] ??= i.title;
       })
       .catch((e) => (error = e));
+  }
+  // Documents suggested for Issues that are already approved.
+  let additions = $state(null);
+  let additionCount = $derived((additions ?? []).reduce((n, i) => n + i.documents.length, 0));
+  function loadAdditions() {
+    getJSON('/api/issue-additions')
+      .then((d) => (additions = d.issues))
+      .catch((e) => (error = e));
+  }
+  function additionDone(id, number) {
+    additions = additions.map((i) => (i.id === id ? { ...i, documents: i.documents.filter((d) => d.number !== number) } : i)).filter((i) => i.documents.length);
   }
   let areas = $state(null);
   let areaCounts = $state({});
@@ -84,6 +96,7 @@
 
   loadLinks();
   loadIssues();
+  loadAdditions();
   loadAreas();
 
   function linkDone(id) {
@@ -119,7 +132,7 @@
 {/if}
 
 <div class="mt-5 flex gap-1 border-b border-slate-200 text-sm dark:border-slate-800" role="tablist">
-  {#each [['issues', 'Issues', issues?.length], ['links', 'Links', linkCounts.suggested], ['places', 'Places', areaCounts.suggested]] as [key, label, n] (key)}
+  {#each [['issues', 'Issues', issues && additions ? issues.length + additionCount : null], ['links', 'Links', linkCounts.suggested], ['places', 'Places', areaCounts.suggested]] as [key, label, n] (key)}
     <a
       href={key === 'issues' ? '/review' : '/review?tab=' + key}
       role="tab"
@@ -134,11 +147,16 @@
 {#if error}
   <p class="mt-4 text-rose-700 dark:text-rose-400">Couldn't load suggestions: {error.message}</p>
 {:else if tab === 'issues'}
-  {#if !issues}
+  {#if !issues || !additions}
     <div class="mt-4 h-40 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800"></div>
-  {:else if issues.length === 0}
+  {:else if issues.length === 0 && additions.length === 0}
     <div class="card mt-4 p-8 text-center text-sm text-slate-600 dark:text-slate-400">No suggested issues right now.</div>
   {:else}
+    {#if additions.length}
+      <h2 class="mt-5 text-lg font-bold">New for your Issues</h2>
+      <IssueAdditions issues={additions} ondone={additionDone} />
+    {/if}
+    {#if issues.length && additions.length}<h2 class="mt-8 text-lg font-bold">Suggested Issues</h2>{/if}
     <ul class="mt-4 space-y-4">
       {#each issues as issue (issue.id)}
         <li class="card p-5">

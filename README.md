@@ -169,8 +169,15 @@ indexed when pages are parsed, so after upgrading run `civic reparse` once
 (`scripts/run-local.sh --reparse`); until then search covers titles,
 numbers, bureaus, sponsors and summaries.
 
-The Review page lists suggested issues and links: rename and approve an
-issue, or pick a link's type and approve it. Approved issues get a page
+Signed in, **Make an Issue** on any search turns results into an Issue: tick
+the documents that belong, then name it or add them to an existing Issue.
+The Issue can keep watching the search. After each crawl, documents added
+since that match its words (and topic, type, area and council, but not
+status or dates) are suggested for it, at most 50 at a time, and none joins
+until you add it. Edit the words or turn a search off on the Issue's page.
+
+The Review page lists documents suggested for your Issues, suggested issues
+and links: rename and approve an issue, or pick a link's type and approve it. Approved issues get a page
 under Issues with a timeline of every document's history, and each
 document page shows its related documents and what its text cites.
 

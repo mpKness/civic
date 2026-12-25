@@ -108,6 +108,7 @@ type MemberSuggestion struct {
 	IssueID    model.ID
 	DocumentID model.ID
 	Evidence   string
+	SearchID   model.ID // the issue search that found it; 0 for links
 }
 
 // SyncIssueSuggestions records one run's suggestions. Suggested issues and
@@ -176,8 +177,9 @@ func (s *Store) SyncIssueSuggestions(ctx context.Context, issues []IssueSuggesti
 			return err
 		}
 		for _, m := range members {
-			res, err := tx.ExecContext(ctx, `INSERT INTO issue_document (issue_id, document_id, status, evidence) VALUES (?, ?, 'suggested', ?)
-				ON CONFLICT (issue_id, document_id) DO UPDATE SET evidence = excluded.evidence WHERE status = 'suggested'`, m.IssueID, m.DocumentID, m.Evidence)
+			res, err := tx.ExecContext(ctx, `INSERT INTO issue_document (issue_id, document_id, status, evidence, search_id) VALUES (?, ?, 'suggested', ?, ?)
+				ON CONFLICT (issue_id, document_id) DO UPDATE SET evidence = excluded.evidence, search_id = excluded.search_id WHERE status = 'suggested'`,
+				m.IssueID, m.DocumentID, m.Evidence, m.SearchID)
 			if err != nil {
 				return err
 			}
@@ -341,6 +343,12 @@ func (s *Store) SetIssueMember(ctx context.Context, issueID, docID model.ID, sta
 
 // CreateIssue makes an approved issue by hand.
 func (s *Store) CreateIssue(ctx context.Context, title string, docs []model.ID) (model.ID, error) {
+	return s.CreateIssueFromSearch(ctx, title, docs, nil)
+}
+
+// CreateIssueFromSearch makes an approved issue holding docs that, when
+// search is not nil, keeps watching it.
+func (s *Store) CreateIssueFromSearch(ctx context.Context, title string, docs []model.ID, search *IssueSearch) (model.ID, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return 0, ErrBadIssue
@@ -356,34 +364,35 @@ func (s *Store) CreateIssue(ctx context.Context, title string, docs []model.ID) 
 			slug, title, ts, ts).Scan(&id); err != nil {
 			return err
 		}
-		for _, d := range docs {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO issue_document (issue_id, document_id, status) VALUES (?, ?, 'approved')`, id, d); err != nil {
-				return err
-			}
-		}
-		return nil
+		return addToIssue(ctx, tx, id, docs, search)
 	})
 	return id, err
 }
 
-// MergeIssues moves every document of issue from into issue into, then
-// deletes from.
+// MergeIssues moves every document and search of issue from into issue
+// into, then deletes from. Merging a suggested issue accepts its documents;
+// additions only suggested for an approved one stay suggestions.
 func (s *Store) MergeIssues(ctx context.Context, into, from model.ID) error {
 	if into == from {
 		return ErrBadIssue
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		var status string
 		for _, id := range []model.ID{into, from} {
-			var x int
-			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM issue WHERE id = ?`, id).Scan(&x); errors.Is(err, sql.ErrNoRows) {
+			if err := tx.QueryRowContext(ctx, `SELECT status FROM issue WHERE id = ?`, id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			} else if err != nil {
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_document (issue_id, document_id, status, evidence)
-			SELECT ?, document_id, CASE status WHEN 'rejected' THEN 'rejected' ELSE 'approved' END, evidence FROM issue_document WHERE issue_id = ?
-			ON CONFLICT (issue_id, document_id) DO NOTHING`, into, from); err != nil {
+		// status is now from's.
+		accept := status != IssueApproved
+		if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE issue_search SET issue_id = ? WHERE issue_id = ?`, into, from); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_document (issue_id, document_id, status, evidence, search_id)
+			SELECT ?, document_id, CASE WHEN status = 'suggested' AND ? THEN 'approved' ELSE status END, evidence, search_id FROM issue_document WHERE issue_id = ?
+			ON CONFLICT (issue_id, document_id) DO UPDATE SET status = 'approved' WHERE status = 'suggested' AND excluded.status = 'approved'`, into, accept, from); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM issue WHERE id = ?`, from)
