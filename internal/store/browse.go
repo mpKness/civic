@@ -30,6 +30,8 @@ type DocumentFilter struct {
 	CloseMargin int
 	// IDs keeps only these documents.
 	IDs []model.ID
+	// After keeps documents added to the database after this one.
+	After model.ID
 	// Sort is SortNewest (the default) or SortRelevance (best match first;
 	// needs Query).
 	Sort   string
@@ -97,6 +99,10 @@ func (s *Store) ListDocuments(ctx context.Context, f DocumentFilter) ([]Document
 			args = append(args, id)
 		}
 		where = append(where, `d.id IN (`+strings.Join(ph, ",")+`)`)
+	}
+	if f.After != 0 {
+		where = append(where, `d.id > ?`)
+		args = append(args, f.After)
 	}
 	if f.Status != "" {
 		where = append(where, `d.status = ?`)

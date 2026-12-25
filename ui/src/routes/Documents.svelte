@@ -11,6 +11,8 @@
   import VoteBar from '../lib/VoteBar.svelte';
   import ProgressTrack from '../lib/ProgressTrack.svelte';
   import Snippet from '../lib/Snippet.svelte';
+  import MakeIssue from '../lib/MakeIssue.svelte';
+  import { config } from '../lib/config.svelte.js';
   import { follows, searchKey, findFollow, follow, unfollow, markSeen, describe } from '../lib/follows.svelte.js';
 
   const PAGE = 50;
@@ -98,6 +100,19 @@
     if (followed) unfollow(key);
     else follow(key, describe(filters));
   }
+
+  // Making an Issue out of a search (admin): picked holds the ticked
+  // documents' numbers, kept while more results load or the search changes.
+  let picking = $state(false);
+  let picked = $state([]);
+  let issueSearch = $derived({ q: filters.q, topic: filters.topic, topicLabel: facets.topics?.find((t) => t.key === filters.topic)?.label, type: filters.type, area: filters.area, council: councilScope });
+  function stopPicking() {
+    picking = false;
+    picked = [];
+  }
+  $effect(() => {
+    if (!filters.q) untrack(stopPicking);
+  });
 
   // Related documents and Issues for a search.
   let related = $state({ documents: [], issues: [] });
@@ -188,6 +203,15 @@
   const groupLabel = (k) => (k === 'match' ? 'Best matches' : k === 'upcoming' ? 'Coming up' : k === 'none' ? 'No date' : k === weekOf(todayStr) ? 'This week' : `Week of ${shortDate(k)}`);
 </script>
 
+{#snippet pickBox(d)}
+  {#if picking}
+    <label class="flex shrink-0 cursor-pointer items-center pr-1 pl-4">
+      <span class="sr-only">Pick {d.number}</span>
+      <input type="checkbox" class="size-5" value={d.number} bind:group={picked} />
+    </label>
+  {/if}
+{/snippet}
+
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div>
     <h1 class="text-2xl font-semibold tracking-tight">Documents</h1>
@@ -272,6 +296,9 @@
     <span class="text-xs text-slate-500 dark:text-slate-400">
       {followed ? 'Saved in this browser. New matches show on the home page.' : 'Save it in this browser and see new matches on the home page. No account needed.'}
     </span>
+    {#if filters.q && !config.readOnly && !picking}
+      <button class="btn rounded-full" onclick={() => (picking = true)}>Make an Issue</button>
+    {/if}
     {#if filters.q}
       <span class="ml-auto inline-flex overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700" role="group" aria-label="Order">
         <button class="px-3 py-1 text-xs font-medium {byMatch ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : ''}" aria-pressed={byMatch} onclick={() => (sort = '')}>Best match</button>
@@ -304,8 +331,9 @@
       <ul class="card divide-y divide-slate-100 dark:divide-slate-800">
         {#each g.docs as d (d.number)}
           {@const o = docOutcome(d)}
-          <li>
-            <a href="/documents/{encodeURIComponent(d.number)}" class="group grid grid-cols-1 gap-2 px-4 py-3.5 text-inherit hover:bg-slate-50 hover:no-underline sm:grid-cols-[6.5rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4 lg:grid-cols-[6.5rem_minmax(0,1fr)_10rem_9rem] dark:hover:bg-slate-800/50">
+          <li class="flex">
+            {@render pickBox(d)}
+            <a href="/documents/{encodeURIComponent(d.number)}" class="group grid min-w-0 flex-1 grid-cols-1 gap-2 px-4 py-3.5 text-inherit hover:bg-slate-50 hover:no-underline sm:grid-cols-[6.5rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4 lg:grid-cols-[6.5rem_minmax(0,1fr)_10rem_9rem] dark:hover:bg-slate-800/50">
               <div class="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-0.5">
                 <span class="block truncate font-mono text-sm font-medium text-slate-900 dark:text-slate-100" title={d.number}>{d.number}</span>
                 <span class="text-xs text-slate-500 dark:text-slate-400">{labelled && d.council ? `${councilLabel(d.council)} · ` : ''}{human(d.docType)}</span>
@@ -364,8 +392,9 @@
       <ul class="card mt-3 divide-y divide-slate-100 dark:divide-slate-800">
         {#each related.documents as d (d.number + (d.council ?? ''))}
           {@const o = docOutcome(d)}
-          <li>
-            <a href="/documents/{encodeURIComponent(d.number)}" class="group grid grid-cols-1 gap-2 px-4 py-3 text-inherit hover:bg-slate-50 hover:no-underline sm:grid-cols-[6.5rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4 dark:hover:bg-slate-800/50">
+          <li class="flex">
+            {@render pickBox(d)}
+            <a href="/documents/{encodeURIComponent(d.number)}" class="group grid min-w-0 flex-1 grid-cols-1 gap-2 px-4 py-3 text-inherit hover:bg-slate-50 hover:no-underline sm:grid-cols-[6.5rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4 dark:hover:bg-slate-800/50">
               <div class="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-0.5">
                 <span class="block truncate font-mono text-sm font-medium text-slate-900 dark:text-slate-100">{d.number}</span>
                 <span class="text-xs text-slate-500 dark:text-slate-400">{labelled && d.council ? `${councilLabel(d.council)} · ` : ''}{human(d.docType)}</span>
@@ -388,4 +417,8 @@
       </ul>
     {/if}
   </section>
+{/if}
+
+{#if picking}
+  <MakeIssue {picked} shown={docs.map((d) => d.number)} search={issueSearch} oncancel={stopPicking} />
 {/if}

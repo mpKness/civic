@@ -18,7 +18,8 @@ import (
 // A connected group of 2 to MaxIssueSize documents becomes a suggested
 // issue. If part of the group already belongs to an approved issue, the
 // rest are suggested as additions to it instead. Rejected groups and
-// rejected additions are not suggested again.
+// rejected additions are not suggested again. Issues also get additions
+// from the searches they watch (see searches.go).
 
 const (
 	MaxIssueSize   = 10
@@ -142,6 +143,11 @@ func suggestIssues(ctx context.Context, st *store.Store, docs []store.DocFeature
 		}
 		issues = append(issues, store.IssueSuggestion{Title: IssueTitle(titles), Documents: g, Evidence: ev})
 	}
+	found, err := searchSuggestions(ctx, st, state, 0)
+	if err != nil {
+		return err
+	}
+	members = addSearchSuggestions(members, found)
 	sort.Slice(issues, func(i, j int) bool { return issues[i].Documents[0] < issues[j].Documents[0] })
 	res.Issues, res.IssueMembers = len(issues), len(members)
 	res.IssuesAdded, res.IssuesRemoved, err = st.SyncIssueSuggestions(ctx, issues, members)

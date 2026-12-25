@@ -26,6 +26,8 @@ type issueJSON struct {
 	Documents []issueMemberJSON `json:"documents"`
 	Timeline  []timelineJSON    `json:"timeline,omitempty"`
 	Glance    *issueGlanceJSON  `json:"glance,omitempty"`
+	// Searches are those the issue watches for new documents; admin only.
+	Searches []issueSearchJSON `json:"searches,omitempty"`
 }
 
 type issueMemberJSON struct {
@@ -165,6 +167,12 @@ func (s *Server) writeIssue(w http.ResponseWriter, r *http.Request, v *store.Iss
 		return
 	}
 	out.Glance = &g
+	if admin {
+		if out.Searches, err = s.issueSearches(r, v.ID); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
 	attachMembers(&out, members)
 	writeJSON(w, http.StatusOK, out)
 }
@@ -186,6 +194,11 @@ type issueChangeJSON struct {
 type issueCreateJSON struct {
 	Title     string   `json:"title"`
 	Documents []string `json:"documents"` // document numbers
+	// LeftOut are results shown while picking and not picked; they are
+	// never suggested for the issue.
+	LeftOut []string `json:"leftOut,omitempty"`
+	// Search, when set, is watched for new documents to suggest.
+	Search *issueSearchJSON `json:"search,omitempty"`
 }
 
 type issueMemberChangeJSON struct {
@@ -245,21 +258,28 @@ func (s *Server) issueResult(w http.ResponseWriter, r *http.Request, id model.ID
 	s.writeIssue(w, r, v)
 }
 
-// POST /api/issues {"title":"...","documents":["2026-311"]}
+// POST /api/issues {"title":"...","documents":["2026-311"],"search":{"q":"..."}}
 func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	var in issueCreateJSON
 	if !s.decodeWrite(w, r, &in) {
 		return
 	}
-	var ids []model.ID
-	for _, n := range in.Documents {
-		id, ok := s.documentID(w, r, n)
-		if !ok {
-			return
-		}
-		ids = append(ids, id)
+	search, ok := s.parseIssueSearch(w, r, in.Search)
+	if !ok {
+		return
 	}
-	id, err := s.store.CreateIssue(r.Context(), in.Title, ids)
+	ids, ok := s.documentIDs(w, r, in.Documents)
+	if !ok {
+		return
+	}
+	out, ok := s.documentIDs(w, r, in.LeftOut)
+	if !ok {
+		return
+	}
+	id, err := s.store.CreateIssueFromSearch(r.Context(), in.Title, ids, search)
+	if err == nil {
+		err = s.store.PassOver(r.Context(), id, out)
+	}
 	s.issueResult(w, r, id, err)
 }
 
